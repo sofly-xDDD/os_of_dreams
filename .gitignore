@@ -1,0 +1,11 @@
+work/
+out/
+*.iso
+*.iso.sha256
+repo/x86_64/*.pkg.tar.zst*
+repo/x86_64/*.db*
+repo/x86_64/*.files*
+cache/
+pkg/
+src/
+*.log
