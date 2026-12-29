@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=OS of Dreams Wallpaper
+Exec=/usr/bin/ood-m3-apply --first-login
+OnlyShowIn=KDE;
+NoDisplay=true

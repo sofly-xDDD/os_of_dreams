@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Generate the OS of Dreams palette and apply it to Plasma 6 and GTK."""
+import argparse
+from collections import Counter
+import colorsys
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+SCHEME = "OSOfDreams"
+ENV = "etc/environment.d/90-os-of-dreams.conf"
+WALLPAPER = Path("/usr/share/wallpapers/OSOfDreams/Reverie.svg")
+SEED = (113, 82, 206)
+
+
+def wallpaper_seed(path):
+    if path.suffix.lower() == ".svg":
+        # Read explicit swatches only. Never fetch SVG resources or execute scripts.
+        if path.stat().st_size > 8 * 1024 * 1024:
+            raise ValueError("SVG превышает 8 МиБ")
+        root = ET.parse(path).getroot()
+        if root.tag.split("}")[-1] != "svg":
+            raise ValueError("Неверный SVG")
+        colors = Counter()
+        for elem in root.iter():
+            for attr in ("fill", "stop-color", "stroke"):
+                value = elem.get(attr, "")
+                if re.fullmatch(r"#[\da-fA-F]{6}", value):
+                    colors[tuple(bytes.fromhex(value[1:]))] += 1
+        if not colors:
+            raise ValueError("Для SVG нужны явные цвета #RRGGBB")
+    else:
+        from PIL import Image
+        with Image.open(path) as image:
+            image.thumbnail((96, 96))
+            sample = image.convert("RGBA")
+            counts = sample.getcolors(96 * 96)
+        colors = Counter()
+        for count, (r, g, b, alpha) in counts:
+            if alpha >= 128:
+                colors[(r // 16 * 16 + 8, g // 16 * 16 + 8, b // 16 * 16 + 8)] += count
+        if not colors:
+            raise ValueError("На изображении нет видимых пикселей")
+    # Prefer broad, chromatic regions over white borders or black letterboxing.
+    return max(sorted(colors), key=lambda c: colors[c] * (max(c) - min(c) + 2))
+
+
+def luminance(rgb):
+    def linear(channel):
+        c = channel / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return sum(w * linear(c) for w, c in zip((0.2126, 0.7152, 0.0722), rgb))
+
+
+def ratio(a, b):
+    low, high = sorted((luminance(a), luminance(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def palette(seed, dark):
+    if max(seed) - min(seed) < 12:
+        seed = SEED
+    hue = colorsys.rgb_to_hls(*(c / 255 for c in seed))[0]
+
+    def tone(h, saturation, lightness):
+        return tuple(round(c * 255) for c in colorsys.hls_to_rgb(h % 1, lightness, saturation))
+
+    surface = tone(hue, .28, .095 if dark else .985)
+    container = tone(hue, .23, .16 if dark else .94)
+    ink = tone(hue, .22, .94 if dark else .12)
+    on_primary = (20, 16, 32) if dark else (255, 255, 255)
+
+    def accent(h, saturation, target=4.5):
+        for step in range(51):
+            color = tone(h, saturation, .50 + step * (.01 if dark else -.01))
+            if min(ratio(color, bg) for bg in (container, surface, on_primary)) >= target:
+                return color
+        raise ValueError("Не удалось подобрать контрастный цвет")
+
+    tokens = dict(primary=accent(hue, .68, 5), on_primary=on_primary,
+                  secondary=accent(hue + .095, .43), surface=surface,
+                  surface_container=container, on_surface=ink, outline=accent(hue, .14),
+                  error=accent(.005, .73))
+    checks = {"on_primary/primary": ratio(on_primary, tokens["primary"])}
+    for fg in ("on_surface", "primary", "secondary", "outline", "error"):
+        for bg in ("surface", "surface_container"):
+            checks[f"{fg}/{bg}"] = ratio(tokens[fg], tokens[bg])
+    if min(checks.values()) < 4.5:
+        raise ValueError("Недостаточный контраст текста WCAG AA")
+    return tokens, checks
+
+
+def kde_groups(t):
+    def rgb(role):
+        return ",".join(map(str, t[role]))
+
+    groups = {}
+    for group in ("Window", "View", "Button", "Selection", "Tooltip", "Complementary", "Header"):
+        selected = group == "Selection"
+        bg = "surface_container" if group in ("Button", "Tooltip", "Header") else "surface"
+        groups["Colors:" + group] = {
+            "BackgroundNormal": rgb("primary" if selected else bg),
+            "BackgroundAlternate": rgb("primary" if selected else "surface_container"),
+            "ForegroundNormal": rgb("on_primary" if selected else "on_surface"),
+            "ForegroundInactive": rgb("on_primary" if selected else "outline"),
+            "ForegroundLink": rgb("on_primary" if selected else "primary"),
+            "ForegroundVisited": rgb("on_primary" if selected else "secondary"),
+            "ForegroundNegative": rgb("on_primary" if selected else "error"),
+            "DecorationFocus": rgb("primary"), "DecorationHover": rgb("secondary")}
+    groups["WM"] = {"activeBackground": rgb("surface_container"), "activeForeground": rgb("on_surface"),
+                    "inactiveBackground": rgb("surface"), "inactiveForeground": rgb("outline")}
+    return groups
+
+
+def patch_ini(text, groups):
+    """Update owned keys without reserializing other KConfig groups or comments."""
+    lines = text.splitlines()
+    for group, values in groups.items():
+        heading = f"[{group}]"
+        if heading not in lines:
+            lines.extend(["", heading])
+        start = lines.index(heading) + 1
+        end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+        other = [s for s in lines[start:end] if s.partition("=")[0].strip() not in values]
+        lines[start:end] = [f"{k}={v}" for k, v in values.items()] + other
+    return "\n".join(lines).strip() + "\n"
+
+
+def css_block(colors, version):
+    roles = dict(accent_color="primary", accent_bg_color="primary", accent_fg_color="on_primary",
+                 window_bg_color="surface", window_fg_color="on_surface",
+                 view_bg_color="surface", view_fg_color="on_surface",
+                 headerbar_bg_color="surface_container", headerbar_fg_color="on_surface",
+                 error_color="error", theme_selected_bg_color="primary", theme_selected_fg_color="on_primary")
+    defs = {**{"ood_" + key: value for key, value in colors.items()},
+            **{name: colors[token] for name, token in roles.items()}}
+    result = "".join(f"@define-color {key} {value};\n" for key, value in defs.items())
+    if version == 4:
+        # GTK >= 4.16 supports native custom properties.
+        result += ":root {\n" + "".join(f"  --{k.replace('_', '-')}: {v};\n" for k, v in defs.items()) + "}\n"
+    return result + """window, .background { background-color: @ood_surface; color: @ood_on_surface; }
+headerbar, popover > contents { background-color: @ood_surface_container; color: @ood_on_surface; }
+button, entry { border-radius: 16px; }
+.card, popover > contents { border-radius: 24px; }
+button.suggested-action, selection { background-image: none; background-color: @ood_primary; color: @ood_on_primary; }
+entry:focus { border-color: @ood_primary; }
+"""
+
+
+def read(path):
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def write(path, text):
+    if path.is_symlink():
+        raise ValueError(f"Файл является символьной ссылкой: {path}")
+    if path.exists() and read(path) == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            out.write(text.encode())
+            out.flush()
+            tmp.chmod(mode)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def environment(path, mode):
+    keep = [line for line in read(path).splitlines()
+            if not re.match(r"^\s*OOD_(THEME|COLOR_SCHEME)\s*=", line)]
+    write(path, "\n".join(keep + ["OOD_THEME=ood-m3", f"OOD_COLOR_SCHEME={mode}"]) + "\n")
+
+
+def plasma(*cmd, globals_file=None):
+    if not os.getenv("DBUS_SESSION_BUS_ADDRESS") or not shutil.which(cmd[0]):
+        return False
+    if not shutil.which("qdbus6"):
+        return False
+    try:
+        bus = subprocess.run(["qdbus6"], capture_output=True, text=True, timeout=4, check=True)
+        if "org.kde.plasmashell" not in bus.stdout.split():
+            return False
+        # Plasma short-circuits on identical scheme IDs. Temporarily clear just
+        # this setting during re-application, restoring it if the helper fails.
+        original = read(globals_file) if globals_file else ""
+        reload = f"ColorScheme={SCHEME}" in original.splitlines()
+        if reload:
+            write(globals_file, patch_ini(original, {"General": {"ColorScheme": ""}}))
+        try:
+            subprocess.run(cmd, check=True, timeout=12, stdout=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            if reload:
+                write(globals_file, original)
+            raise
+        return True
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Plasma: {error}", file=sys.stderr)
+        return False
+
+
+def apply(home, mode, tokens, colors, offline):
+    config = home / ".config"
+    groups = kde_groups(tokens)
+    scheme = home / ".local/share/color-schemes" / (SCHEME + ".colors")
+    write(scheme, patch_ini("", {"General": {"Name": "OS of Dreams", "ColorScheme": SCHEME}, **groups}))
+    icons = "Papirus-Dark" if mode == "dark" else "Papirus"
+    for version in (3, 4):
+        folder = config / f"gtk-{version}.0"
+        ini = folder / "settings.ini"
+        settings = {"gtk-font-name": "Inter 11", "gtk-icon-theme-name": icons,
+                    "gtk-application-prefer-dark-theme": "1" if mode == "dark" else "0",
+                    "gtk-theme-name": ("adw-gtk3" + ("-dark" if mode == "dark" else "")) if version == 3 else "Adwaita"}
+        write(ini, patch_ini(read(ini), {"Settings": settings}))
+        css = folder / "gtk.css"
+        existing = re.sub(r"/\* OOD BEGIN \*/.*?/\* OOD END \*/", "", read(css), flags=re.S).rstrip()
+        block = "/* OOD BEGIN */\n" + css_block(colors, version) + "/* OOD END */\n"
+        write(css, (existing + "\n\n" if existing else "") + block)
+    globals_file = config / "kdeglobals"
+    # Plasma skips reapplying a scheme of the same name. Store the roles as well
+    # so both a headless first login and subsequent sessions see the new colours.
+    if not offline:
+        plasma("plasma-apply-colorscheme", SCHEME, globals_file=globals_file)
+    prefs = {"General": {"ColorScheme": SCHEME, "font": "Inter,11,-1,5,400,0,0,0,0,0"},
+             "Icons": {"Theme": icons}, "KDE": {"widgetStyle": "Breeze"}}
+    write(globals_file, patch_ini(read(globals_file), {**prefs, **groups}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("wallpaper", nargs="?", type=Path)
+    source.add_argument("--preset", choices=("light", "dark"))
+    source.add_argument("--first-login", action="store_true", help=argparse.SUPPRESS)
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--root", type=Path, help="подготовить /etc/skel и environment.d внутри каталога сборки")
+    target.add_argument("--system", action="store_true", help="обновить только системный environment.d")
+    parser.add_argument("--dry-run", action="store_true", help="вывести JSON без записи и обращения к Plasma")
+    args = parser.parse_args()
+    if args.root and (not args.root.is_dir() or args.root.resolve() == Path("/")):
+        parser.error("--root требует существующий каталог сборки, отличный от /")
+    if args.first_login:
+        if args.root or args.system:
+            parser.error("--first-login работает только в пользовательском сеансе")
+        marker = Path.home() / ".local/state/os_of_dreams/wallpaper-initialized"
+        if not args.dry_run and not marker.exists() and plasma("plasma-apply-wallpaperimage", str(WALLPAPER)):
+            write(marker, "Reverie\n")
+        return
+
+    mode = args.preset or ("dark" if os.getenv("OOD_COLOR_SCHEME") == "dark" else "light")
+    seed = wallpaper_seed(args.wallpaper.expanduser()) if args.wallpaper else SEED
+    tokens, checks = palette(seed, mode == "dark")
+    colors = {key: "#%02x%02x%02x" % value for key, value in tokens.items()}
+    if not args.dry_run:
+        if args.root:
+            environment(args.root / ENV, mode)
+            apply(args.root / "etc/skel", mode, tokens, colors, offline=True)
+        elif args.system:
+            environment(Path("/") / ENV, mode)
+        else:
+            home = Path.home()
+            user_env = home / ".config/environment.d/91-ood-m3.conf"
+            try:
+                environment(Path("/") / ENV, mode)
+            except PermissionError:
+                environment(user_env, mode)
+            else:
+                if user_env.exists():
+                    environment(user_env, mode)
+            apply(home, mode, tokens, colors, offline=False)
+    print(json.dumps({"mode": mode, "tokens": colors, "contrast": checks}, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, ImportError, ET.ParseError) as error:
+        sys.exit(f"ood-m3-apply: {error}")

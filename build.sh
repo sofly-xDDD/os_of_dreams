@@ -6,7 +6,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 root="$(pwd -P)"
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Нужен Arch Linux x86_64'
 (( EUID == 0 )) || die 'Запустите sudo ./build.sh'
-for tool in mkarchiso pacman-conf sha256sum; do
+for tool in mkarchiso pacman-conf sha256sum python3; do
     command -v "$tool" >/dev/null || die "Не найден $tool"
 done
 
@@ -32,6 +32,11 @@ cp -a profile/airootfs/. "$fs/"
 if ! grep -Fxq ood-windows "$profile/packages.x86_64"; then
     bash packages/ood-windows/install.sh "$fs"
 fi
+if ! grep -Fxq ood-m3 "$profile/packages.x86_64"; then
+    bash packages/ood-m3/install.sh "$fs"
+fi
+# Seed new accounts before the first Plasma session. Preserve the Wine settings.
+python3 packages/ood-m3/ood-m3-apply --root "$fs" --preset light
 units="$fs/etc/systemd/system"
 # NetworkManager owns network connections, including Wi-Fi.
 find "$units" -type l \( -name 'systemd-networkd*' -o -name 'iwd.service' \

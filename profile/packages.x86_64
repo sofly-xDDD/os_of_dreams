@@ -66,3 +66,15 @@ lib32-vulkan-radeon
 python
 shared-mime-info
 desktop-file-utils
+# Material 3 Expressive / Plasma 6
+breeze
+qt6-svg
+qt6-tools
+kde-gtk-config
+gtk3
+gtk4
+adw-gtk-theme
+inter-font
+papirus-icon-theme
+python-pillow
+matugen

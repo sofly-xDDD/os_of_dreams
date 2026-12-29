@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="3840" height="2160">
+  <title>Reverie · OS of Dreams</title>
+  <defs>
+    <linearGradient id="sky" x2="0.32" y2="1">
+      <stop stop-color="#b9b0ff"/><stop offset=".54" stop-color="#f6c6ed"/><stop offset="1" stop-color="#ffe2b6"/>
+    </linearGradient>
+    <linearGradient id="bloom" x2=".28" y2="1">
+      <stop stop-color="#fffac8"/><stop offset=".54" stop-color="#ffce76"/><stop offset="1" stop-color="#ff8e72"/>
+    </linearGradient>
+    <linearGradient id="mist" x2=".85" y2=".38">
+      <stop stop-color="#a688ee"/><stop offset="1" stop-color="#f489b9"/>
+    </linearGradient>
+    <linearGradient id="iris" x2=".3" y2="1">
+      <stop stop-color="#8f6df1"/><stop offset="1" stop-color="#493293"/>
+    </linearGradient>
+    <linearGradient id="valley" x2=".35" y2=".86">
+      <stop stop-color="#ffb5ad"/><stop offset=".5" stop-color="#ff797b"/><stop offset="1" stop-color="#c74186"/>
+    </linearGradient>
+    <linearGradient id="night" x2=".9" y2=".2">
+      <stop stop-color="#473790"/><stop offset="1" stop-color="#21183f"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1920V1080H0Z"/>
+  <g transform="translate(1210 478)">
+    <circle r="410" fill="#fff1d3" opacity=".18"/>
+    <circle r="370" fill="none" stroke="#fff9e6" stroke-width="2" opacity=".7"/>
+    <path fill="url(#bloom)" d="M0-294
+      C40-350 111-335 128-265 C192-301 251-257 230-183
+      C305-185 341-115 286-65 C354-27 354 27 286 65
+      C341 115 305 185 230 183 C251 257 192 301 128 265
+      C111 335 40 350 0 294 C-40 350-111 335-128 265
+      C-192 301-251 257-230 183 C-305 185-341 115-286 65
+      C-354 27-354-27-286-65 C-341-115-305-185-230-183
+      C-251-257-192-301-128-265 C-111-335-40-350 0-294Z"/>
+    <circle r="212" fill="#fff7cf"/>
+    <circle r="190" fill="none" stroke="#ffca7e" stroke-width="2"/>
+  </g>
+  <g fill="#fffcef">
+    <path d="M734 200Q736 263 795 266Q736 270 734 334Q730 270 673 266Q730 263 734 200"/>
+    <path d="M640 314Q642 344 667 346Q642 348 640 378Q638 348 613 346Q638 344 640 314"/>
+    <path d="M1630 158Q1632 200 1671 202Q1632 205 1630 248Q1627 205 1589 202Q1627 200 1630 158"/>
+    <circle cx="595" cy="210" r="7"/><circle cx="1533" cy="296" r="10"/>
+  </g>
+  <path fill="url(#mist)" d="M0 330C470 260 667 802 1120 576S1660 256 1920 327V1080H0Z"/>
+  <path fill="url(#valley)" d="M0 1080V556C500 223 820 799 1371 599S1728 473 1920 487V1080Z"/>
+  <path fill="url(#iris)" d="M0 318C398 337 494 684 948 667C1286 654 1267 811 1617 807L1920 813V1080H0Z"/>
+  <path fill="#d4c5ff" d="M0 462C444 490 540 940 1120 706C680 1004 395 533 0 641Z"/>
+  <path fill="url(#night)" d="M0 752C340 521 723 1049 1180 687C1435 488 1690 713 1920 417V1080H0Z"/>
+  <path fill="#7152ce" d="M620 1080C951 1057 1180 614 1450 763C1635 861 1776 684 1920 646V1080Z"/>
+  <path fill="#ffb793" d="M983 1080C1103 933 1289 795 1495 866C1709 938 1811 805 1920 767V1080Z"/>
+  <path fill="#312354" d="M1060 1080C1394 776 1589 1122 1920 831V1080Z"/>
+  <path fill="#c6efdc" d="M0 1033C83 849 211 821 272 879C335 946 222 1035 146 1080H0Z"/>
+  <path fill="#91d9d3" d="M123 1080C265 993 382 894 454 969C495 1012 438 1050 382 1080Z"/>
+</svg>

@@ -1,4 +1,4 @@
-# OS of Dreams · Этапы 1–2
+# OS of Dreams · Этапы 1–3
 
 Системный идентификатор проекта — `os_of_dreams`. Live-образ x86_64 наследует
 загрузчики, initramfs, права файлов и базовые пакеты из профиля Arch Linux releng.
@@ -25,7 +25,7 @@ out/                      ISO и SHA-256
 из корня проекта на Linux-файловой системе выполните
 
 ```bash
-sudo pacman -Syu --needed archiso
+sudo pacman -Syu --needed archiso python
 sudo ./build.sh
 (cd out && sha256sum -c ./*.iso.sha256)
 ```
@@ -123,6 +123,61 @@ Wine-префиксы автоматически. Для включения вн
 Сохраните буквальный $arch. Добавьте имена пакетов в profile/packages.x86_64.
 Адрес file:// относится только к машине сборки.
 
+## Этап 3 · Тема OS of Dreams
+
+![Обои Reverie](packages/ood-m3/Reverie.svg)
+
+Базовый пресет — светлый. Plasma использует Breeze, шрифт Inter и иконки
+Papirus. Для GTK 3 используется adw-gtk3, для GTK 4 — Adwaita. В GTK кнопки
+и поля имеют радиус 16 px, карточки и всплывающие панели — 24 px.
+При первом входе Plasma устанавливает обои Reverie. После успешной установки
+метка в `~/.local/state/os_of_dreams/` защищает последующий выбор пользователя.
+
+```bash
+ood-m3-apply --preset light
+ood-m3-apply --preset dark --dry-run
+ood-m3-apply --preset dark
+OOD_COLOR_SCHEME=dark ood-m3-apply "$HOME/Pictures/sky.jpg"
+```
+
+Путь к изображению выбирает источник палитры и не меняет обои. Для растровых
+изображений нужен Pillow. Для SVG до 8 МиБ читаются явные атрибуты цветов
+`#RRGGBB` без загрузки внешних ресурсов. Автономный генератор использует
+оттенок по HLS и подбирает светлоту под роли Material 3. Он проверяет
+11 пар перед записью по порогу [WCAG AA](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+4,5:1 для обычного текста. JSON содержит токены и коэффициенты контраста.
+`--dry-run` только печатает результат.
+
+* `~/.local/share/color-schemes/OSOfDreams.colors` и `~/.config/kdeglobals`
+  задают роли KDE. В активном сеансе с D-Bus утилита проверяет через
+  `qdbus6` наличие plasmashell перед запуском помощников Plasma.
+  Без сеанса изменения доступны при следующем входе.
+* В `~/.config/gtk-{3,4}.0/` обновляются ключи `settings.ini` и блок
+  OOD в `gtk.css`. Для уже открытых приложений может потребоваться перезапуск.
+* При сборке `build.sh` вызывает `ood-m3-apply --root "$fs" --preset light`.
+  Результат попадает в `/etc/skel`, а `OOD_THEME=ood-m3` и
+  `OOD_COLOR_SCHEME=light` добавляются в `/etc/environment.d/90-os-of-dreams.conf`
+  с сохранением переменных Windows. Пакеты не владеют одним файлом одновременно.
+* При отсутствии прав записи в системный каталог используется
+  `~/.config/environment.d/91-ood-m3.conf`. Для изменения только системных
+  переменных выполните `sudo ood-m3-apply --system --preset dark`.
+  Переменные environment.d применяются в новых сеансах. Пользовательский
+  файл с номером 91 имеет приоритет над системным файлом с номером 90.
+
+[Matugen](https://archlinux.org/packages/extra/x86_64/matugen/) включён
+в live-образ как дополнительная утилита. Генератор ood-m3 работает и без него.
+[kde-material-you-colors](https://aur.archlinux.org/packages/kde-material-you-colors)
+отложен как опциональный пакет AUR. Сборка пакета и запуск всех тестов
+
+```bash
+(cd packages/ood-m3 && makepkg -s)
+python3 -B -m unittest discover -s tests -v
+```
+
+Для полной проверки растровых изображений установите Pillow в среде тестов.
+После публикации добавьте `ood-m3` в список пакетов профиля. Тогда `build.sh`
+пропустит прямую установку из исходников и сохранит генерацию настроек для новых пользователей.
+
 ## Резерв для следующих этапов
 
 Переменные пока не экспортируются. Будущие значения по умолчанию для сеанса
@@ -130,7 +185,6 @@ Wine-префиксы автоматически. Для включения вн
 
 | Этап | Переменные проекта | Будущий каталог пакета |
 | --- | --- | --- |
-| 3 | OOD_THEME, OOD_COLOR_SCHEME — тема Plasma и палитра M3 Expressive | packages/ood-m3/ |
 | 4 | OOD_MOTION_PROFILE, OOD_REDUCED_MOTION — профиль анимаций и ограничение движения | packages/ood-kwin/ |
 
 Имена зарезервированы для будущих компонентов проекта. KWin и Plasma сами эти переменные не читают.
