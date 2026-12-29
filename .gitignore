@@ -9,3 +9,5 @@ cache/
 pkg/
 src/
 *.log
+packages/*/*.pkg.tar.*
+packages/*/*.src.tar.*

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OS of Dreams Windows Launcher
+Name[ru]=Запуск Windows-приложений
+Exec=/usr/bin/ood-winrun -- %f
+TryExec=/usr/bin/ood-winrun
+Icon=application-x-ms-dos-executable
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.microsoft.portable-executable;application/x-ms-dos-executable;application/x-msdownload;application/x-msdos-program;application/x-dosexec;application/x-msi;application/x-ms-installer;application/x-windows-installer;

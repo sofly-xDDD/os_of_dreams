@@ -1,0 +1,9 @@
+[Default Applications]
+application/vnd.microsoft.portable-executable=ood-winrun.desktop;
+application/x-ms-dos-executable=ood-winrun.desktop;
+application/x-msdownload=ood-winrun.desktop;
+application/x-msdos-program=ood-winrun.desktop;
+application/x-dosexec=ood-winrun.desktop;
+application/x-msi=ood-winrun.desktop;
+application/x-ms-installer=ood-winrun.desktop;
+application/x-windows-installer=ood-winrun.desktop;

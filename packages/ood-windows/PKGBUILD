@@ -1,0 +1,29 @@
+pkgname=ood-windows
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='OS of Dreams launcher for Windows executables and MSI installers'
+arch=('x86_64')
+license=('LicenseRef-Unknown')
+depends=('bash' 'coreutils' 'python' 'wine' 'shared-mime-info' 'desktop-file-utils')
+optdepends=('winetricks: per-prefix components'
+            'umu-launcher: optional Proton runner')
+backup=('etc/environment.d/90-os-of-dreams.conf')
+source=('install.sh' 'ood-winrun' 'ood-wininit' 'ood-winrun.desktop' '90-os-of-dreams.conf')
+sha256sums=(
+    'dc3449c4b59b13b067b0109bd558502250f258b2e6e9b7a5c7e7bbc568ab12ff'
+    'c7791414bff5a22d5eb77c1d810dbf3989589a7991676e60ad7dfd1ef23f358d'
+    'c2749691d2e851b83dc5fff0136e108ca60a942d7dfa32628464738ebf6d873f'
+    '9b4452411071beaef533c638f4c3a39d1de21d4a110ba2c58e18820faa922482'
+    '84c22e3f3f2b9afb652d4d8c1bfa1f368046418a1d1a0f917ccffe4b560c99bb'
+)
+
+check() {
+    bash -n -- install.sh
+    bash -n -- ood-wininit
+    python -c 'compile(open("ood-winrun").read(), "ood-winrun", "exec")'
+    desktop-file-validate ood-winrun.desktop
+}
+
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}

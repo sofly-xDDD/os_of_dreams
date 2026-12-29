@@ -28,6 +28,10 @@ awk 'NF && $1 !~ /^#/ && !seen[$1]++ {print $1}' \
 
 fs="$profile/airootfs"
 cp -a profile/airootfs/. "$fs/"
+# Use the same payload as makepkg until the signed package is published.
+if ! grep -Fxq ood-windows "$profile/packages.x86_64"; then
+    bash packages/ood-windows/install.sh "$fs"
+fi
 units="$fs/etc/systemd/system"
 # NetworkManager owns network connections, including Wi-Fi.
 find "$units" -type l \( -name 'systemd-networkd*' -o -name 'iwd.service' \

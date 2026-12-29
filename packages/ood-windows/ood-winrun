@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Launch one local Windows application with a per-user, per-app Wine prefix."""
+import argparse
+import fcntl
+import hashlib
+import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+def fallback():
+    tools = ("qemu-system-x86_64", "qemu-kvm", "qemu", "virsh", "libvirtd",
+             "virtqemud", "winapps", str(Path.home() / ".local/bin/winapps"))
+    found = [name for name in tools if shutil.which(name)]
+    print("VM не настроена. Интеграция WinApps пока недоступна. "
+          "Обнаружено: " + (", ".join(found) or "нет QEMU, libvirt или WinApps"),
+          file=sys.stderr)
+    logging.warning("fallback-vm unavailable tools=%r", found)
+    return 3
+
+
+def prefix_for(root, app, runner):
+    # Reopen an installed program in the same prefix as its installer.
+    if app.is_relative_to(root):
+        parts = app.relative_to(root).parts
+        if len(parts) >= 3 and parts[1] == "drive_c":
+            parent = root / parts[0]
+            if (parent / ".ood-runner").is_file():
+                return parent
+    slug = re.sub("[^a-z0-9]+", "-", app.stem.lower()).strip("-")[:48] or "app"
+    identity = os.fsencode(runner) + b"\0" + os.fsencode(app)
+    return root / (slug + "-" + hashlib.sha256(identity).hexdigest()[:16])
+
+
+def initialize(prefix, runner, umu):
+    if prefix.is_symlink():
+        raise ValueError("Префикс не должен быть символьной ссылкой")
+    prefix.mkdir(mode=0o700, exist_ok=True)
+    marker = prefix / ".ood-runner"
+    with (prefix / ".ood-lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if marker.exists():
+            if marker.read_text() != runner:
+                raise ValueError("Выберите исходный раннер для этого префикса")
+            if (prefix / "drive_c").is_dir():
+                return
+        logging.info("init prefix=%r", str(prefix))
+        cmd = [runner, ""] if umu else [runner, "wineboot", "-i"]
+        subprocess.run(cmd, cwd=prefix, check=True)
+        if not (prefix / "drive_c").is_dir():
+            raise ValueError("Раннер не создал drive_c")
+        temp = prefix / ".ood-runner.tmp"
+        temp.write_text(runner)
+        temp.replace(marker)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--fallback-vm", action="store_true", help="проверить VM без запуска")
+    modes.add_argument("--init-only", action="store_true", help="только подготовить префикс")
+    parser.add_argument("file", type=Path, metavar="FILE.exe|FILE.msi")
+    args = parser.parse_args()
+    app = args.file.expanduser().resolve(strict=True)
+    if not app.is_file() or app.suffix.lower() not in (".exe", ".msi"):
+        raise ValueError("Нужен существующий файл .exe или .msi")
+    logging.info("request file=%r", str(app))
+    if args.fallback_vm:
+        return fallback()
+
+    name = os.environ.get("OOD_WINDOWS_RUNNER") or "wine"
+    binary = shutil.which(name)
+    if not binary:
+        raise ValueError(f"Раннер не найден: {name}")
+    runner = os.path.abspath(binary)
+    umu = Path(runner).name == "umu-run"
+    data = Path.home() / ".local/share/os_of_dreams"
+    root = Path(os.environ.get("OOD_PREFIX_ROOT") or data / "prefixes").expanduser()
+    if not root.is_absolute():
+        raise ValueError("OOD_PREFIX_ROOT должен быть абсолютным путём")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prefix = prefix_for(root.resolve(), app, runner)
+    os.environ["WINEPREFIX"] = str(prefix)
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    shared = cache / "os_of_dreams" / "windows"
+    shared.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.environ.setdefault("MESA_SHADER_CACHE_DIR", str(shared))
+    initialize(prefix, runner, umu)
+    if args.init_only:
+        print(prefix)
+        return 0
+    if app.suffix.lower() == ".msi":
+        exe = str(prefix / "drive_c/windows/system32/msiexec.exe") if umu else "msiexec"
+        cmd = [runner, exe, "/i", "Z:" + str(app).replace("/", "\\")]
+    else:
+        cmd = [runner, str(app)]
+    logging.info("launch runner=%r prefix=%r", runner, str(prefix))
+    return subprocess.run(cmd, cwd=app.parent).returncode
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        log = Path.home() / ".local/state/os_of_dreams/winrun.log"
+        log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        logging.basicConfig(filename=log, level=logging.INFO,
+                            format="%(asctime)s %(levelname)s %(message)s")
+        code = main()
+        logging.info("exit=%d", code)
+        sys.exit(code if code >= 0 else 128 - code)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        logging.error("%r", error)
+        print(f"ood-winrun: {error}", file=sys.stderr)
+        sys.exit(1)
