@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Configure KWin 6 motion, optionally in an offline archiso tree."""
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+ENV_FILE = "etc/environment.d/90-os-of-dreams.conf"
+USER_FILE = "environment.d/92-ood-kwin.conf"
+
+
+@dataclass(frozen=True)
+class Motion:
+    factor: float
+    duration: int
+    close: int
+    enter_scale: float
+    exit_scale: float
+    blur: int
+    noise: int
+    shadow: str
+    strength: int
+
+
+# Durations are in ms before KWin's animationTime() multiplier.
+PROFILES = {
+    "expressive": Motion(1.0, 270, 160, 0.94, 0.97, 11, 3, "ShadowLarge", 175),
+    "balanced": Motion(0.9, 200, 200, 0.95, 0.97, 8, 2, "ShadowMedium", 155),
+    "snappy": Motion(0.75, 160, 160, 0.98, 0.98, 5, 0, "ShadowSmall", 135),
+    "reduced": Motion(0.0, 0, 0, 1.0, 1.0, 1, 0, "ShadowSmall", 120),
+}
+
+
+def flag(value):
+    value = value.strip().lower()
+    if value in ("1", "yes", "on", "true"):
+        return True
+    if value in ("0", "no", "off", "false"):
+        return False
+    raise ValueError("OOD_REDUCED_MOTION: ожидается 1/0, true/false, yes/no или on/off")
+
+
+def settings(profile, reduced):
+    name = "reduced" if reduced else profile
+    p = PROFILES[name]
+    motion = name != "reduced"
+    plugins = {
+        "oodmotion": name == "expressive", "scale": name in ("balanced", "snappy"),
+        "fade": False, "glide": False, "blur": motion, "maximize": motion,
+        "magiclamp": False, "squash": motion, "slide": motion, "fadedesktop": False,
+    }
+    scale = {"Duration": p.duration, "InScale": p.enter_scale, "OutScale": p.exit_scale}
+    return {
+        "effective_profile": name,
+        "environment": {"OOD_MOTION_PROFILE": profile, "OOD_REDUCED_MOTION": int(not motion)},
+        "kwinrc": {
+            "Compositing": {"AllowTearing": False},
+            "KDE": {"AnimationDurationFactor": p.factor},
+            "Plugins": {key + "Enabled": active for key, active in plugins.items()},
+            "Effect-blur": {"BlurStrength": p.blur, "NoiseStrength": p.noise},
+            "Effect-scale": scale,
+            "Effect-oodmotion": {**scale, "CloseDuration": p.close},
+        },
+        "breezerc": {"Common": {"ShadowSize": p.shadow, "ShadowStrength": p.strength}},
+    }
+
+
+def merge(text, groups):
+    """Keep unknown KConfig entries, nested sections, comments and literal $HOME."""
+    out = []
+    remaining = dict(groups)
+    section = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1]
+            out.append(line)
+            if section in remaining:
+                out.extend(entries(remaining.pop(section)))
+        elif line.partition("=")[0].strip() not in groups.get(section, {}):
+            out.append(line)
+    for section, values in remaining.items():
+        if section is not None:
+            if out and out[-1]:
+                out.append("")
+            out.append(f"[{section}]")
+        out.extend(entries(values))
+    return "\n".join(out) + "\n"
+
+
+def entries(values):
+    for key, value in values.items():
+        if isinstance(value, bool):
+            value = str(value).lower()
+        yield f"{key}={value}"
+
+
+def update(path, groups):
+    if path.is_symlink():
+        raise ValueError(f"Файл является символьной ссылкой: {path}")
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    new = merge(old, groups)
+    if old == new:
+        return
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            handle.write(new.encode("utf-8"))
+            handle.flush()
+            temp.chmod(mode)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def save(plan, config, system_file, offline):
+    env = {None: plan["environment"]}
+    if offline:
+        update(system_file, env)
+    else:
+        user_file = config / USER_FILE
+        try:
+            update(system_file, env)
+        except PermissionError:
+            update(user_file, env)
+        else:
+            if user_file.exists():
+                update(user_file, env)
+    for filename in ("kwinrc", "breezerc"):
+        update(config / filename, plan[filename])
+
+
+def refresh(plugins):
+    """Only contact an existing Wayland compositor on the user's session bus."""
+    if (os.getenv("XDG_SESSION_TYPE") != "wayland" or not os.getenv("WAYLAND_DISPLAY")
+            or not os.getenv("DBUS_SESSION_BUS_ADDRESS") or not shutil.which("qdbus6")):
+        return "offline"
+
+    def query(*args):
+        return subprocess.run(["qdbus6", *args], check=True, capture_output=True,
+                              text=True, timeout=3).stdout.strip()
+
+    def effects(method, *args):
+        return query("org.kde.KWin", "/Effects", "org.kde.kwin.Effects." + method, *args)
+
+    try:
+        # Ask the bus daemon, not an activatable KWin service.
+        bus = ("org.freedesktop.DBus", "/org/freedesktop/DBus")
+        if query(*bus, "org.freedesktop.DBus.NameHasOwner", "org.kde.KWin") != "true":
+            return "offline"
+        pid = query(*bus, "org.freedesktop.DBus.GetConnectionUnixProcessID", "org.kde.KWin")
+        if not re.fullmatch(r"[1-9][0-9]*", pid):
+            return "offline"
+        if Path(f"/proc/{pid}/comm").read_text().strip() != "kwin_wayland":
+            return "offline"
+        query("org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+        # Workspace::reconfigure queues a delayed KConfig re-read (200 ms).
+        time.sleep(0.3)
+        loaded = set(effects("loadedEffects").split())
+        desired = {key.removesuffix("Enabled"): enabled for key, enabled in plugins.items()}
+        for name, enabled in desired.items():
+            if not enabled and name in loaded:
+                effects("unloadEffect", name)
+        status = "requested"
+        for name, enabled in desired.items():
+            if enabled and name in loaded:
+                effects("reconfigureEffect", name)
+            elif enabled and effects("loadEffect", name) != "true":
+                print(f"KWin: эффект {name} недоступен", file=sys.stderr)
+                status = "partial"
+        return status
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Настройки сохранены. KWin не подтвердил обновление: {error}", file=sys.stderr)
+        return "offline"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=PROFILES)
+    parser.add_argument("--reduced-motion", action=argparse.BooleanOptionalAction)
+    parser.add_argument("--root", type=Path, help="каталог airootfs для сборки без сеанса")
+    parser.add_argument("--dry-run", action="store_true", help="вывести JSON без записи и D-Bus")
+    args = parser.parse_args()
+    profile = args.profile or os.getenv("OOD_MOTION_PROFILE", "balanced")
+    if profile not in PROFILES:
+        parser.error(f"неизвестный OOD_MOTION_PROFILE: {profile}")
+    reduced = args.reduced_motion
+    if reduced is None:
+        reduced = flag(os.getenv("OOD_REDUCED_MOTION", "0"))
+    plan = settings(profile, reduced)
+    if args.root and (not args.root.is_dir() or args.root.resolve() == Path("/")):
+        parser.error("--root требует существующий каталог сборки, отличный от /")
+    if args.dry_run:
+        plan["session"] = "dry-run"
+    elif args.root:
+        save(plan, args.root / "etc/skel/.config", args.root / ENV_FILE, offline=True)
+        plan["session"] = "offline"
+    else:
+        save(plan, Path.home() / ".config", Path("/") / ENV_FILE, offline=False)
+        plan["session"] = refresh(plan["kwinrc"]["Plugins"])
+    print(json.dumps(plan, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(f"ood-kwin-apply: {error}")

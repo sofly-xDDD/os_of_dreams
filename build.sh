@@ -29,14 +29,14 @@ awk 'NF && $1 !~ /^#/ && !seen[$1]++ {print $1}' \
 fs="$profile/airootfs"
 cp -a profile/airootfs/. "$fs/"
 # Use the same payload as makepkg until the signed package is published.
-if ! grep -Fxq ood-windows "$profile/packages.x86_64"; then
-    bash packages/ood-windows/install.sh "$fs"
-fi
-if ! grep -Fxq ood-m3 "$profile/packages.x86_64"; then
-    bash packages/ood-m3/install.sh "$fs"
-fi
-# Seed new accounts before the first Plasma session. Preserve the Wine settings.
+for package in ood-windows ood-m3 ood-kwin; do
+    if ! grep -Fxq "$package" "$profile/packages.x86_64"; then
+        bash "packages/$package/install.sh" "$fs"
+    fi
+done
+# Seed new accounts independently of the builder's profile and session.
 python3 packages/ood-m3/ood-m3-apply --root "$fs" --preset light
+python3 packages/ood-kwin/ood-kwin-apply --root "$fs" --profile balanced --no-reduced-motion
 units="$fs/etc/systemd/system"
 # NetworkManager owns network connections, including Wi-Fi.
 find "$units" -type l \( -name 'systemd-networkd*' -o -name 'iwd.service' \

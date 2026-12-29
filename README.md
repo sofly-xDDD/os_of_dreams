@@ -1,4 +1,4 @@
-# OS of Dreams · Этапы 1–3
+# OS of Dreams · Этапы 1–4
 
 Системный идентификатор проекта — `os_of_dreams`. Live-образ x86_64 наследует
 загрузчики, initramfs, права файлов и базовые пакеты из профиля Arch Linux releng.
@@ -178,13 +178,88 @@ python3 -B -m unittest discover -s tests -v
 После публикации добавьте `ood-m3` в список пакетов профиля. Тогда `build.sh`
 пропустит прямую установку из исходников и сохранит генерацию настроек для новых пользователей.
 
-## Резерв для следующих этапов
+## Этап 4 · Профили движения KWin 6
 
-Переменные пока не экспортируются. Будущие значения по умолчанию для сеанса
-можно хранить в /etc/environment.d/90-os-of-dreams.conf.
+KWin задаёт скорость анимаций, выбор эффектов и разрешение разрывов кадра
+в [kwinrc](https://github.com/KDE/kwin/blob/Plasma/6.6/src/kwin.kcfg).
+[Размытие](https://github.com/KDE/kwin/blob/master/src/plugins/blur/blur.kcfg)
+видно на поверхностях, которые его запрашивают. Настройки теней в
+[breezerc](https://github.com/KDE/breeze/blob/master/kdecoration/breezesettingsdata.kcfg)
+действуют на декорации Breeze. Приложения с собственными декорациями могут
+рисовать свои тени.
 
-| Этап | Переменные проекта | Будущий каталог пакета |
-| --- | --- | --- |
-| 4 | OOD_MOTION_PROFILE, OOD_REDUCED_MOTION — профиль анимаций и ограничение движения | packages/ood-kwin/ |
+Обычный KWin-скрипт может управлять расположением окон. Для переходов
+масштаба и прозрачности здесь используется [скриптовый эффект](https://github.com/KDE/kwin/blob/master/src/scripting/scriptedeffect.cpp).
+Кривая [OutBack](https://doc.qt.io/qt-6/qeasingcurve.html) даёт небольшой
+выход за конечный размер. Жёсткость и затухание пружин встроенного
+[Slide](https://github.com/KDE/kwin/blob/master/src/plugins/slide/slide.cpp)
+рассчитываются внутри KWin. Физика перетаскивания и движение с учётом
+скорости отпускания окна в этом пакете не реализованы. Профили отключают
+разрывы кадра через AllowTearing=false. Они не меняют частоту дисплея,
+VRR, драйверы и режимы DRM/KMS.
 
-Имена зарезервированы для будущих компонентов проекта. KWin и Plasma сами эти переменные не читают.
+### Выбор профиля
+
+| Профиль | Эффект открытия | Масштаб при открытии | Открытие / закрытие | BlurStrength | Тень Breeze |
+| --- | --- | --- | --- | --- | --- |
+| expressive | Dreams Motion | 94% | 270 / 160 мс | 11 | большая |
+| balanced | Scale | 95% | 180 / 180 мс | 8 | средняя |
+| snappy | Scale | 98% | 120 / 120 мс | 5 | малая |
+| reduced | отключён | 100% | без перехода | выключено | малая |
+
+Указаны расчётные длительности с учётом AnimationDurationFactor KWin.
+Реальное время показа зависит от планирования кадров. По умолчанию в
+образе выбран balanced. Профили управляют также выбором эффектов
+сворачивания, разворачивания и смены рабочих столов. В reduced отключаются
+управляемые эффекты и множитель времени KWin установлен в 0. Приложения
+и сторонние эффекты могут воспроизводить собственные анимации.
+
+```bash
+ood-kwin-apply --profile expressive --dry-run
+ood-kwin-apply --profile expressive
+OOD_MOTION_PROFILE=snappy ood-kwin-apply
+OOD_REDUCED_MOTION=1 ood-kwin-apply --profile expressive
+ood-kwin-apply --profile balanced --no-reduced-motion
+```
+
+`--profile` имеет приоритет над `OOD_MOTION_PROFILE`. При включённом
+`OOD_REDUCED_MOTION` сохраняется выбранный профиль, а применяется reduced.
+Параметры `--reduced-motion` и `--no-reduced-motion` переопределяют этот флаг.
+Явно выбранный профиль reduced всегда ограничивает движение. В режиме
+`--dry-run` выводится JSON без записи файлов и вызовов D-Bus.
+
+Команда обновляет `~/.config/kwinrc` и `~/.config/breezerc`. Переменные
+добавляются к `/etc/environment.d/90-os-of-dreams.conf`. Без прав записи
+используется `~/.config/environment.d/92-ood-kwin.conf`. Новый процесс
+сеанса получит эти переменные после повторного входа. Для переключения
+из уже открытого терминала задайте профиль явно.
+
+### Установка и проверка
+
+`build.sh` устанавливает утилиту и пакет KWin/Effect в
+`/usr/share/kwin/effects/oodmotion/`, затем подготавливает `/etc/skel`
+через `--root` без D-Bus. После публикации пакета в локальном репозитории
+добавьте `ood-kwin` в список пакетов профиля для установки через pacman.
+Отдельный пакет можно собрать от обычного пользователя с base-devel в Arch.
+
+```bash
+(cd packages/ood-kwin && makepkg -s)
+python3 -B -m unittest discover -s tests -v
+```
+
+Для полной проверки нужны Pillow и Node.js в тестовой среде. В самой
+Plasma JavaScript исполняет KWin. При применении утилита проверяет
+Wayland, шину сеанса и процесс владельца org.kde.KWin. Для действующего
+kwin_wayland запрашивается перечитывание настроек и переключение эффектов.
+Без сеанса файлы сохраняются до следующего входа. В live-сеансе проверьте
+эффекты после переключения профиля
+
+```bash
+ood-kwin-apply --profile expressive --no-reduced-motion
+qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadedEffects
+```
+
+Для expressive в списке ожидается oodmotion, для balanced и snappy — scale.
+В reduced оба должны отсутствовать. Проверьте запуск и быстрое закрытие
+Konsole, диалогов и полноэкранных окон. Измерять пропуски кадров следует
+на целевой видеокарте и дисплее.

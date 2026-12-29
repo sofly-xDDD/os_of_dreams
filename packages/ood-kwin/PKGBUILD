@@ -1,0 +1,30 @@
+pkgname=ood-kwin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='KWin 6 motion profiles and Dreams Motion window effect for OS of Dreams'
+arch=('any')
+license=('LicenseRef-Unknown')
+depends=('bash' 'coreutils' 'python' 'kwin>=6' 'breeze')
+optdepends=('qt6-tools: apply changes to the current Wayland session via qdbus6')
+source=('install.sh' 'ood-kwin-apply' 'metadata.json' 'main.js' 'main.xml')
+sha256sums=(
+    '296e8e86bcd6f351c3bd60c7ea830ca12dfce65388fff41b6ff056467cb9e8cc'
+    'f0f4bd4c0d54bb7e3dd460527a2c25b7f1124f3a86c3b49f8b714a7369579d5e'
+    '12d5c78a38b4df0e4c76bfeaf784c01c48df9da1ae28488d670a8c942382255e'
+    'bf861e08c9eee36ce3560b52f293cb07a7927cec92812b731f789134dc77bfa4'
+    'b85bd9f8a6768072859b1d4a832cb938a38ffe17842fdceddf6a37bc50ceca1b'
+)
+
+check() {
+    bash -n -- install.sh
+    python -m json.tool metadata.json >/dev/null
+    python -c 'import xml.etree.ElementTree as ET; ET.parse("main.xml")'
+    local profile
+    for profile in expressive balanced snappy reduced; do
+        python ood-kwin-apply --profile "$profile" --no-reduced-motion --dry-run >/dev/null
+    done
+}
+
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}
