@@ -1,0 +1,27 @@
+pkgname=ood-installer
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Installation planner and KDE first-login wizard for OS of Dreams'
+arch=('any')
+license=('LicenseRef-Unknown')
+depends=('bash' 'coreutils' 'python' 'tzdata' 'util-linux' 'kdialog' 'qt6-tools' 'plasma-workspace')
+optdepends=('archinstall: guided installation from the live system'
+            'ood-windows: Windows launcher preferences'
+            'ood-m3: required by the theme step'
+            'ood-kwin: required by the motion step')
+source=('install.sh' 'ood-install' 'ood-oobe')
+sha256sums=(
+    'a7ca996ab3a8cfe569f02b40ef2831a56b09f8d720cc0560c10f5890d4a90e04'
+    '7c6d167c72ce5442c57f8e90c3fc966d67da45ab8ff00fef85b41cd834a28a47'
+    '7c67c727f4814a6002931b518119450020de8c9213e22445a1dac9d9125536fb'
+)
+
+check() {
+    bash -n -- install.sh
+    python ood-install --dry-run --target /dev/vda --username alex --size-gib 64 >/dev/null
+    python ood-oobe --dry-run >/dev/null
+}
+
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}

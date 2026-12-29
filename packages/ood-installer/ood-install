@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Plan an Arch installation. Disk changes belong to the separate guided installer."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import pwd
+import re
+import subprocess
+import sys
+import tempfile
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+GIB = 1024 ** 3
+TARGET = r"/dev/(?:[svh]d[a-z]+|xvd[a-z]+)(?:[1-9][0-9]*)?|/dev/(?:nvme[0-9]+n[0-9]+|mmcblk[0-9]+)(?:p[1-9][0-9]*)?"
+LAYOUTS = "us ru gb de fr es it ua pl br jp tr cz se fi ch ca pt".split()
+
+
+def inspect(target):
+    result = subprocess.run(["/usr/bin/lsblk", "--json", "--bytes", "--tree",
+                             "--output", "NAME,PATH,TYPE,SIZE,RO,MOUNTPOINTS,MODEL,SERIAL", target],
+                            check=True, capture_output=True, text=True, timeout=10)
+    devices = json.loads(result.stdout)["blockdevices"]
+    if len(devices) != 1:
+        raise ValueError("Цель не определена однозначно")
+    device = devices[0]
+    if device["path"] != target or device["type"] not in ("disk", "part"):
+        raise ValueError("Нужен диск или раздел")
+
+    def busy(node):
+        return (node["ro"] or any(node["mountpoints"]) or
+                node["type"] not in ("disk", "part") or
+                any(busy(child) for child in node.get("children", [])))
+
+    if busy(device):
+        raise ValueError("Цель занята, смонтирована, защищена от записи или содержит активные тома")
+    return {k: device.get(k) for k in ("type", "model", "serial", "size")}
+
+
+def plan(args):
+    if not re.fullmatch(TARGET, args.target):
+        raise ValueError("Укажите диск или раздел /dev/sd…, /dev/vd…, /dev/nvme… или /dev/mmcblk…")
+    if (not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", args.username)
+            or args.username in {"root", "nobody", "daemon", "bin", "systemd", "dbus"}):
+        raise ValueError("Недопустимое имя пользователя")
+    if args.execute:
+        try:
+            pwd.getpwnam(args.username)
+        except KeyError:
+            pass
+        else:
+            raise ValueError("Это имя занято в live-системе")
+    ZoneInfo(args.timezone)
+    if args.size_gib is None:
+        device = inspect(args.target)
+    else:
+        device = {"type": "simulation", "size": args.size_gib * GIB}
+    # Whole-disk budget includes space for EFI. Partition plans assume a separate ESP.
+    whole = not re.search(r"(?:[a-z]d[a-z]+|p)[1-9][0-9]*$", args.target)
+    minimum = (24 + (4 if args.filesystem == "btrfs" else 2) + int(whole)) * GIB
+    if device["size"] < minimum:
+        raise ValueError(f"Недостаточно места, нужно минимум {minimum // GIB} ГиБ")
+    return {"version": 1, "status": "plan", "backend": "archinstall-guided",
+            "target": args.target, "device": device, "filesystem": args.filesystem,
+            "required_bytes": minimum, "headroom_bytes": device["size"] - minimum,
+            "username": args.username, "layout": args.layout, "timezone": args.timezone}
+
+
+def guard(args):
+    if args.size_gib is not None:
+        raise ValueError("--execute несовместим с моделированием размера")
+    if (platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() != 0
+            or not Path("/run/archiso/bootmnt").is_mount()
+            or not Path("/etc/arch-release").is_file() or not sys.stdin.isatty()
+            or not sys.stdout.isatty() or not os.access("/usr/bin/archinstall", os.X_OK)
+            or not Path(args.target).is_block_device()):
+        raise ValueError("--execute требует Arch live x86_64, root, TTY, блочное устройство и archinstall")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--username", required=True)
+    parser.add_argument("--filesystem", "--fs", choices=("btrfs", "ext4"), default="btrfs")
+    parser.add_argument("--layout", choices=LAYOUTS, default="us")
+    parser.add_argument("--timezone", default="UTC")
+    parser.add_argument("--size-gib", type=int, help="моделирование ёмкости без обращения к диску")
+    parser.add_argument("--manifest-dir", type=Path, default=Path("/etc/os-of-dreams"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="только JSON в stdout")
+    mode.add_argument("--plan-only", action="store_true", help="сохранить план (по умолчанию)")
+    mode.add_argument("--execute", action="store_true", help="открыть отдельный интерактивный archinstall")
+    args = parser.parse_args()
+    if args.execute:
+        guard(args)
+    manifest = plan(args)
+    text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    print(text, end="")
+    if args.dry_run:
+        return
+    folder = args.manifest_dir
+    folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            out.write(text.encode())
+            out.flush()
+            tmp.replace(folder / "install-manifest.json")
+        finally:
+            tmp.unlink(missing_ok=True)
+    if args.execute:
+        print("ВНИМАНИЕ: archinstall может удалить данные. План не импортируется. "
+              "Вручную выберите и перепроверьте диск и параметры в установщике.")
+        if input("Для продолжения введите полный путь к цели: ") != args.target:
+            raise ValueError("Подтверждение не совпало")
+        guard(args)
+        if plan(args) != manifest:
+            raise ValueError("Устройство изменилось")
+        subprocess.run(["/usr/bin/archinstall"], cwd="/", check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, EOFError, subprocess.SubprocessError, ZoneInfoNotFoundError) as exc:
+        sys.exit(f"ood-install: {exc}")

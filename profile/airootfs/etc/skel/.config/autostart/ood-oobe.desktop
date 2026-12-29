@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to OS of Dreams
+Name[ru]=Добро пожаловать в OS of Dreams
+Exec=/usr/bin/ood-oobe
+TryExec=/usr/bin/ood-oobe
+OnlyShowIn=KDE;
+NoDisplay=true

@@ -29,7 +29,7 @@ awk 'NF && $1 !~ /^#/ && !seen[$1]++ {print $1}' \
 fs="$profile/airootfs"
 cp -a profile/airootfs/. "$fs/"
 # Use the same payload as makepkg until the signed package is published.
-for package in ood-windows ood-m3 ood-kwin; do
+for package in ood-windows ood-m3 ood-kwin ood-installer; do
     if ! grep -Fxq "$package" "$profile/packages.x86_64"; then
         bash "packages/$package/install.sh" "$fs"
     fi

@@ -78,3 +78,6 @@ inter-font
 papirus-icon-theme
 python-pillow
 matugen
+# Installation and first login
+archinstall
+kdialog
