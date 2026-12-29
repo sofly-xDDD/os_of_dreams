@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Run only in a fresh, disposable Arch container. See docs/RELEASE.md.
+set -euo pipefail
+[[ -f /.dockerenv && -f /etc/arch-release && $(uname -m) == x86_64 && $EUID == 0 ]]
+[[ -d /source && -d /export && ! -e /build ]]
+mkdir /build
+cd /build
+cp -R /source/{build.sh,packages,profile} .
+mkdir -p repo/x86_64
+pacman-key --init
+pacman-key --populate archlinux
+pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python desktop-file-utils libisoburn
+
+# These packages contain interpreted sources. All check() dependencies are
+# installed above. pacstrap resolves the full runtime dependency graph below.
+useradd -m -U builder
+chown -R builder:builder packages
+for dir in packages/ood-*; do
+    (
+        cd "$dir"
+        runuser -u builder -- makepkg --verifysource --noconfirm
+        runuser -u builder -- makepkg --nodeps --check --noconfirm --nosign
+    )
+    cp "$dir"/*.pkg.tar.zst repo/x86_64/
+done
+
+# Ephemeral trust is scoped to this container. Never export its secret key.
+(
+    cd repo/x86_64
+    export GNUPGHOME
+    GNUPGHOME=$(mktemp -d)
+    gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+        'OS of Dreams CI <build@os-of-dreams.invalid>' ed25519 sign 1d
+    key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" && !seen++ {print $10}')
+    [[ -n $key ]]
+    gpg --batch --export "$key" > "$GNUPGHOME/public.gpg"
+    pacman-key --add "$GNUPGHOME/public.gpg"
+    pacman-key --lsign-key "$key"
+    for package in ./*.pkg.tar.zst; do
+        gpg --batch --local-user "$key" --detach-sign "$package"
+        pacman-key --verify "$package.sig" "$package"
+    done
+    repo-add --sign --key "$key" --include-sigs os_of_dreams.db.tar.gz ./*.pkg.tar.zst
+    pacman-key --verify os_of_dreams.db.sig os_of_dreams.db
+)
+
+./build.sh --local-repo
+(cd out && sha256sum -c ./*.iso.sha256)
+images=(out/os_of_dreams-*.iso)
+[[ ${#images[@]} == 1 ]]
+xorriso -osirrox on -indev "${images[0]}" -extract /arch/pkglist.x86_64.txt out/pkglist.x86_64.txt
+for dir in packages/ood-*; do
+    awk -v name="${dir##*/}" '$1 == name {print; found=1} END {exit !found}' out/pkglist.x86_64.txt
+done
+pacman -Q archiso pacman > out/builder.txt
+cp out/*.iso out/*.iso.sha256 out/pkglist.x86_64.txt out/builder.txt /export/

@@ -1,0 +1,25 @@
+pkgname=ood-snapshots
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Read-only Snapper checkpoints and advisory recovery plans for OS of Dreams'
+arch=('any')
+license=('LicenseRef-Unknown')
+depends=('bash' 'coreutils' 'python' 'btrfs-progs' 'snapper' 'util-linux' 'pacman')
+optdepends=('grub-btrfs: optional snapshot boot menu for GRUB')
+source=('install.sh' 'ood-snapshot' '00-ood-snapshot-pre.hook' '99-ood-snapshot-post.hook')
+sha256sums=(
+    '65f6966f18a3bda0937838de4b9c696930c91deb248ad33660a264828da39142'
+    '166d51305601ec3c257c37b30edb2012eb162bd95b0b0121881dff69294a4c90'
+    'c4dabdb416868e43449395d320b40f19bcdbc674e771215fc7ac1fdaf046d979'
+    '09c0e1a619cf545525fd1194b49a6164db11c530675119d2dc9b2334c9ae5117'
+)
+
+check() {
+    bash -n -- install.sh
+    python ood-snapshot --dry-run create --phase pre
+    python ood-snapshot --dry-run rollback-plan 1
+}
+
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}

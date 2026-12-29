@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Read-only Snapper checkpoints and advisory recovery plans for OS of Dreams."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CONFIG = Path("/etc/snapper/configs/root")
+STATE = Path("/run/ood-snapshots")
+SNAPPER = ["snapper", "--config", "root"]
+
+
+def read(*cmd):
+    return subprocess.run(cmd, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+
+
+def unavailable():
+    if not shutil.which("findmnt"):
+        return "findmnt недоступен"
+    if read("findmnt", "-n", "-o", "FSTYPE", "--mountpoint", "/") != "btrfs":
+        return "корень не на Btrfs"
+    if not CONFIG.is_file():
+        return "не настроен профиль Snapper root"
+    values = {}
+    for line in CONFIG.read_text().splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in ("SUBVOLUME", "FSTYPE"):
+            values[key.strip()] = shlex.split(value, comments=True)
+    if values != {"SUBVOLUME": ["/"], "FSTYPE": ["btrfs"]}:
+        return "профиль Snapper root не соответствует корню Btrfs"
+    if not shutil.which("snapper"):
+        return "snapper недоступен"
+    return None
+
+
+def number(value):
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", value):
+        raise ValueError("Нужен положительный номер снимка")
+    return value
+
+
+def create(phase):
+    if os.geteuid() != 0:
+        raise PermissionError("для создания снимка нужны права root")
+    cmd = [*SNAPPER, "create", "--type", phase, "--read-only", "--print-number",
+           "--cleanup-algorithm", "number", "--description", "OS of Dreams " + phase]
+    if phase == "single":
+        return {"status": "created", "single": number(read(*cmd))}
+    # Pacman serializes transactions. Pair only hooks owned by the same caller.
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    marker = STATE / "pending"
+    owner = str(os.getppid())
+    if phase == "pre":
+        marker.unlink(missing_ok=True)
+        pre = number(read(*cmd))
+        with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as out:
+            out.write(f"{owner} {pre}\n")
+        Path(out.name).replace(marker)
+        return {"status": "created", "pre": pre}
+    if not marker.exists():
+        return {"status": "skipped", "reason": "нет pre-снимка"}
+    pid, pre = marker.read_text().split()
+    if pid != owner:
+        return {"status": "skipped", "reason": "pre-снимок другой транзакции"}
+    post = number(read(*cmd, "--pre-number", number(pre)))
+    marker.unlink()
+    return {"status": "created", "pre": pre, "post": post}
+
+
+def recovery(snapshot, dry):
+    path = f"/.snapshots/{snapshot}/snapshot"
+    if not dry:
+        rows = read(*SNAPPER, "--csvout", "--no-headers", "list", "--columns", "number")
+        if snapshot not in {row.strip('"').rstrip("+-*") for row in rows.splitlines()}:
+            raise ValueError("Снимок не найден в Snapper root")
+        if read("btrfs", "property", "get", "-t", "subvol", path, "ro") != "ro=true":
+            raise ValueError("Ожидался снимок только для чтения")
+    return {"status": "dry-run" if dry else "plan", "source": path,
+            "verified": not dry, "steps": [
+                "Сохранить важные данные на другом носителе и создать контрольный снимок текущего корня.",
+                "Проверить отличия командой snapper -c root status " + snapshot + "..0.",
+                "Сверить findmnt -R /, fstab и параметры subvol загрузчика. Вложенные подтома и ESP не входят в снимок.",
+                "Из Live-среды создать отдельную записываемую копию выбранного снимка, сохранив текущий корень.",
+                "Согласовать fstab, ядро, initramfs и отдельную загрузочную запись с новым корнем.",
+                "Проверить загрузку и данные. Сохранить возможность вернуться к прежнему корню."]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=("create", "list", "rollback-plan"))
+    parser.add_argument("snapshot", nargs="?")
+    parser.add_argument("--phase", choices=("single", "pre", "post"))
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    if (args.action == "rollback-plan") != bool(args.snapshot):
+        parser.error("Номер снимка указывается только для rollback-plan и обязателен для него")
+    if args.phase and args.action != "create":
+        parser.error("--phase применим только к create")
+    if args.snapshot:
+        number(args.snapshot)
+    phase = args.phase or "single"
+    if args.dry_run:
+        result = recovery(args.snapshot, True) if args.snapshot else {
+            "status": "dry-run", "action": args.action, "config": "root",
+            "phase": phase if args.action == "create" else None}
+    elif (reason := unavailable()):
+        result = {"status": "skipped", "reason": reason}
+    elif args.action == "list":
+        print(read(*SNAPPER, "list", "--disable-used-space"))
+        return
+    elif args.action == "create":
+        result = create(phase)
+    else:
+        result = recovery(args.snapshot, False)
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit(f"ood-snapshot: {exc}")

@@ -81,3 +81,6 @@ matugen
 # Installation and first login
 archinstall
 kdialog
+# Opt-in root snapshots (requires a Snapper root config)
+snapper
+util-linux

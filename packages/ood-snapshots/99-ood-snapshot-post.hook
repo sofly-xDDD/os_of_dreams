@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = OS of Dreams - post-transaction root snapshot
+When = PostTransaction
+Exec = /usr/bin/ood-snapshot create --phase post

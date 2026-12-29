@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = OS of Dreams - pre-transaction root snapshot
+When = PreTransaction
+Exec = /usr/bin/ood-snapshot create --phase pre
