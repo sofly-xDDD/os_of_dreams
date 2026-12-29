@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare OS of Dreams live account
+Before=display-manager.service
+ConditionPathExists=!/home/dreamer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/useradd --create-home --shell /bin/bash dreamer
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

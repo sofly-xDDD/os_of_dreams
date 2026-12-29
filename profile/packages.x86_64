@@ -1,0 +1,54 @@
+# Boot and live system (merged with releng)
+base
+linux
+linux-firmware
+archlinux-keyring
+arch-install-scripts
+mkinitcpio
+# Network
+networkmanager
+wpa_supplicant
+plasma-nm
+iproute2
+iputils
+curl
+# Plasma Wayland
+plasma-desktop
+plasma-workspace
+kwin
+sddm
+xorg-server
+xorg-xwayland
+mesa
+vulkan-intel
+vulkan-radeon
+xdg-desktop-portal-kde
+dolphin
+konsole
+kate
+noto-fonts
+noto-fonts-emoji
+# Multimedia
+pipewire
+pipewire-pulse
+wireplumber
+plasma-pa
+# Tools
+sudo
+git
+nano
+less
+rsync
+unzip
+htop
+# Storage
+e2fsprogs
+btrfs-progs
+xfsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+cryptsetup
+lvm2
+parted
+udisks2
