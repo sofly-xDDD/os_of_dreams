@@ -6,7 +6,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 root="$(pwd -P)"
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Нужен Arch Linux x86_64'
 (( EUID == 0 )) || die 'Запустите sudo ./build.sh'
-for tool in mkarchiso pacman-conf sha256sum python3; do
+for tool in mkarchiso pacman-conf sha256sum python3 unsquashfs; do
     command -v "$tool" >/dev/null || die "Не найден $tool"
 done
 
@@ -67,6 +67,25 @@ ln -sfn /usr/lib/systemd/system/sddm.service "$units/display-manager.service"
 ln -sfn /usr/lib/systemd/system/graphical.target "$units/default.target"
 
 mkarchiso -v -m iso -C "$profile/pacman.conf" -w "$run/work" -o "$run/out" "$profile"
+# Verify the actual compressed live filesystem, not just package sources.
+# Extract only the small wallpaper directory to avoid another full ISO copy.
+unsquashfs -no-progress -d "$run/wallpaper-audit" \
+    "$run/work/iso/arch/x86_64/airootfs.sfs" usr/share/wallpapers >/dev/null
+python3 - "$root/packages/ood-m3" "$run/wallpaper-audit/usr/share/wallpapers" <<'PY_AUDIT'
+import hashlib
+from pathlib import Path
+import sys
+source, installed = map(Path, sys.argv[1:])
+expected = {f"Dreams-{i:02}.png" for i in range(1, 8)}
+actual = {str(p.relative_to(installed)) for p in installed.rglob("*")
+          if p.is_file() or p.is_symlink()}
+if actual != expected:
+    raise SystemExit(f"Unexpected wallpaper inventory: {actual ^ expected}")
+for name in sorted(expected):
+    if (installed / name).is_symlink() or hashlib.sha256((installed / name).read_bytes()).digest() != hashlib.sha256((source / name).read_bytes()).digest():
+        raise SystemExit(f"Wallpaper digest mismatch: {name}")
+print("Wallpaper audit: exactly seven original PNG images, SHA-256 verified")
+PY_AUDIT
 cd "$run/out"
 shopt -s nullglob
 images=(os_of_dreams-*.iso)

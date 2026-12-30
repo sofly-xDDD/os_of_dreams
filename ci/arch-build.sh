@@ -9,7 +9,7 @@ cp -R /source/{build.sh,packages,profile} .
 mkdir -p repo/x86_64
 pacman-key --init
 pacman-key --populate archlinux
-pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python desktop-file-utils libisoburn
+pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn
 
 # These packages contain interpreted sources. All check() dependencies are
 # installed above. pacstrap resolves the full runtime dependency graph below.
@@ -23,6 +23,11 @@ for dir in packages/ood-*; do
     )
     cp "$dir"/*.pkg.tar.zst repo/x86_64/
 done
+
+# A restored Actions cache can contain local packages signed by an earlier
+# ephemeral CI key, even with cache exclusions. Remove only generated OOD
+# packages and detached signatures before pacstrap; keep upstream Arch cache.
+find /var/cache/pacman/pkg -maxdepth 1 -type f -name 'ood-*.pkg.tar.*' -delete
 
 # Ephemeral trust is scoped to this container. Never export its secret key.
 (

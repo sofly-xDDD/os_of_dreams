@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 SCHEME = "OSOfDreams"
 ENV = "etc/environment.d/90-os-of-dreams.conf"
-WALLPAPER = Path("/usr/share/wallpapers/OSOfDreams/Reverie.svg")
+WALLPAPER = Path("/usr/share/wallpapers/Dreams-01.png")
 SEED = (113, 82, 206)
 
 
@@ -254,7 +254,7 @@ def main():
             parser.error("--first-login работает только в пользовательском сеансе")
         marker = Path.home() / ".local/state/os_of_dreams/wallpaper-initialized"
         if not args.dry_run and not marker.exists() and plasma("plasma-apply-wallpaperimage", str(WALLPAPER)):
-            write(marker, "Reverie\n")
+            write(marker, "Dreams-01.png\n")
         return
 
     mode = args.preset or ("dark" if os.getenv("OOD_COLOR_SCHEME") == "dark" else "light")

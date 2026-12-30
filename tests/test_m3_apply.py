@@ -116,11 +116,28 @@ class Theme(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
 
     def test_svg(self):
-        svg = self.root / "usr/share/wallpapers/OSOfDreams/Reverie.svg"
+        svg = self.root / "test.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#9933ff"/></svg>')
         first = self.check_palette(self.invoke(svg))
         svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#00ff77"/></svg>')
         second = self.check_palette(self.invoke(svg))
         self.assertNotEqual(first["primary"], second["primary"])
+
+    def test_seven_original_wallpapers(self):
+        from PIL import Image
+        folder = self.root / "usr/share/wallpapers"
+        expected = [f"Dreams-{i:02}.png" for i in range(1, 8)]
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), expected)
+        for name in expected:
+            file = folder / name
+            self.assertEqual(file.read_bytes(), (PACKAGE / name).read_bytes())
+            with Image.open(file) as image:
+                self.assertEqual(image.format, "PNG")
+                image.verify()
+        self.assertIn("NoExtract = usr/share/wallpapers/* !usr/share/wallpapers/ !usr/share/wallpapers/Dreams-0[1-7].png",
+                      (ROOT / "profile/pacman.conf").read_text())
+        self.assertIn("Wallpaper audit: exactly seven original PNG images",
+                      (ROOT / "build.sh").read_text())
 
     def test_raster(self):
         try:
@@ -160,7 +177,7 @@ class Theme(unittest.TestCase):
             main()
             main()
             helper.assert_called_once_with("plasma-apply-wallpaperimage",
-                                           "/usr/share/wallpapers/OSOfDreams/Reverie.svg")
+                                           "/usr/share/wallpapers/Dreams-01.png")
 
     def test_session_guards(self):
         plasma = runpy.run_path(str(PROGRAM))["plasma"]
