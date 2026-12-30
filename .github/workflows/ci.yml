@@ -55,6 +55,10 @@ jobs:
           key: pacman-x86_64-${{ hashFiles('profile/packages.x86_64', 'packages/*/PKGBUILD', 'ci/arch-build.sh') }}-${{ github.run_id }}
           restore-keys: |
             pacman-x86_64-
+      - name: Free disk space for Arch ISO
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk
+          df -h /
       - name: Build signed local repository and run mkarchiso on Arch x86_64
         run: |
           mkdir -p cache/pacman out
