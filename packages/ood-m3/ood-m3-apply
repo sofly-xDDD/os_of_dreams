@@ -218,7 +218,7 @@ def apply(home, mode, tokens, colors, offline):
     for version in (3, 4):
         folder = config / f"gtk-{version}.0"
         ini = folder / "settings.ini"
-        settings = {"gtk-font-name": "Inter 11", "gtk-icon-theme-name": icons,
+        settings = {"gtk-font-name": "Roboto 11", "gtk-icon-theme-name": icons,
                     "gtk-application-prefer-dark-theme": "1" if mode == "dark" else "0",
                     "gtk-theme-name": ("adw-gtk3" + ("-dark" if mode == "dark" else "")) if version == 3 else "Adwaita"}
         write(ini, patch_ini(read(ini), {"Settings": settings}))
@@ -231,7 +231,7 @@ def apply(home, mode, tokens, colors, offline):
     # so both a headless first login and subsequent sessions see the new colours.
     if not offline:
         plasma("plasma-apply-colorscheme", SCHEME, globals_file=globals_file)
-    prefs = {"General": {"ColorScheme": SCHEME, "font": "Inter,11,-1,5,400,0,0,0,0,0"},
+    prefs = {"General": {"ColorScheme": SCHEME, "font": "Roboto,11,-1,5,400,0,0,0,0,0"},
              "Icons": {"Theme": icons}, "KDE": {"widgetStyle": "Breeze"}}
     write(globals_file, patch_ini(read(globals_file), {**prefs, **groups}))
 

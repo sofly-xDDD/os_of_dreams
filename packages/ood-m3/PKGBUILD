@@ -1,17 +1,17 @@
 pkgname=ood-m3
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Material-inspired color generator and Reverie wallpaper for OS of Dreams'
 arch=('any')
 license=('LicenseRef-Unknown')
 depends=('bash' 'coreutils' 'python' 'python-pillow' 'breeze' 'qt6-svg'
-         'gtk3' 'gtk4' 'adw-gtk-theme' 'inter-font' 'papirus-icon-theme')
+         'gtk3' 'gtk4' 'adw-gtk-theme' 'ttf-roboto' 'papirus-icon-theme')
 optdepends=('qt6-tools: query the Plasma session with qdbus6'
             'plasma-workspace: apply the palette and wallpaper during a session')
 source=('install.sh' 'ood-m3-apply' 'Reverie.svg')
 sha256sums=(
     '83ad6102453167c529842f9fdb1c00a9b175171524fa0ddc20c63972f4ec0542'
-    '24dec6acff7da483fea80c91702174ae84d8455713c8ffc3e35a3cda8b87fd63'
+    '63ffa72f70181d14ea3aad069c925d1d6980e232293a3979a53f27817ad11e3f'
     'dcebb3c52baa0c45c9c392657871ccb8e884e4dd3087583e34c43b56cb7551f1'
 )
 

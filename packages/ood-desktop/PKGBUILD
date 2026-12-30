@@ -1,0 +1,31 @@
+pkgname=ood-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Android-inspired windowed session for OS of Dreams'
+arch=('any')
+license=('LicenseRef-Unknown')
+depends=('bash' 'coreutils' 'python' 'plasma-mobile' 'plasma-settings' 'bluedevil' 'kscreen' 'ood-m3')
+checkdepends=('desktop-file-utils')
+source=('install.sh' 'ood-desktop-session' 'ood-desktop.desktop' 'plasmamobilerc')
+sha256sums=(
+    'f814c48100c0b740806f90148a7a3dcb6aac9c80d54255ae3b80e17e089e064e'
+    'd83bfb40bef36c350c8df002af91aafabca21bb19c555574e2adaf938e4cd751'
+    '976e08e573e4d72f61a0de90e4c00fa3deef6c01dbb948a7fc316ab53d659d1f'
+    '0fe6f871bc211d5c8dbd8bc2a79579f2b6692f86f5727c1cd6bf1a1efabab1d1'
+)
+
+check() {
+    bash -n -- install.sh
+    python -c "compile(open('ood-desktop-session').read(), 'ood-desktop-session', 'exec')"
+    # DesktopNames is a display-manager session extension used by Plasma.
+    grep -Fxq 'DesktopNames=KDE' ood-desktop.desktop
+    local entry
+    entry=$(mktemp --suffix=.desktop)
+    grep -v '^DesktopNames=' ood-desktop.desktop > "$entry"
+    desktop-file-validate "$entry"
+    rm -f -- "$entry"
+}
+
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}

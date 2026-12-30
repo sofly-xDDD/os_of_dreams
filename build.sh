@@ -10,7 +10,7 @@ for tool in mkarchiso pacman-conf sha256sum python3; do
     command -v "$tool" >/dev/null || die "Не найден $tool"
 done
 
-packages=(ood-windows ood-m3 ood-kwin ood-installer ood-snapshots)
+packages=(ood-windows ood-m3 ood-kwin ood-installer ood-snapshots ood-desktop)
 [[ $# == 0 || ( $# == 1 && $1 == --local-repo ) ]] || die 'Использование: ./build.sh [--local-repo]'
 base=/usr/share/archiso/configs/releng
 [[ -f $base/profiledef.sh ]] || die 'Установите archiso с профилем releng'

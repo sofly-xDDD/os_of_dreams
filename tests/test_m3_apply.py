@@ -85,7 +85,7 @@ class Theme(unittest.TestCase):
                     folder = self.config / f"gtk-{version}.0"
                     settings = ini(folder / "settings.ini")["Settings"]
                     self.assertEqual(settings["gtk-icon-theme-name"], globals_["Icons"]["Theme"])
-                    self.assertEqual(settings["gtk-font-name"], "Inter 11")
+                    self.assertEqual(settings["gtk-font-name"], "Roboto 11")
                     css = (folder / "gtk.css").read_text()
                     self.assertEqual(css.count("{"), css.count("}"))
                     self.assertIn("border-radius: 16px;", css)

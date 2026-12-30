@@ -12,7 +12,11 @@ plasma-nm
 iproute2
 iputils
 curl
-# Plasma Wayland
+# Dreams Desktop (Plasma Mobile Wayland); Plasma Desktop is a recovery session
+plasma-mobile
+plasma-settings
+bluedevil
+kscreen
 plasma-desktop
 plasma-workspace
 kwin
@@ -74,7 +78,7 @@ kde-gtk-config
 gtk3
 gtk4
 adw-gtk-theme
-inter-font
+ttf-roboto
 papirus-icon-theme
 python-pillow
 matugen
