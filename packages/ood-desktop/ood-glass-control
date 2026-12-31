@@ -13,7 +13,7 @@ def call(*args, capture=False, check=True):
     return subprocess.run(args, check=check, text=True, capture_output=capture, timeout=None if args[0] == "kdialog" else 30)
 
 
-def apply(mode, density, blur, motion):
+def apply(mode, density, blur, motion, refraction="auto", strength=12):
     theme = STYLE[mode] + DENSITY[density]
     # No --resetLayout, no user file deletion. KDE persists native preferences.
     call("plasma-apply-colorscheme", STYLE[mode])
@@ -21,6 +21,7 @@ def apply(mode, density, blur, motion):
     call("ood-kwin-apply", "--profile", motion)
     call("kwriteconfig6", "--file", "kwinrc", "--group", "Effect-blur", "--key", "BlurStrength", str(blur))
     call("qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+    call("ood-refraction", "--mode", refraction, "--strength", str(strength), "--blur", str(blur))
 
 
 def choose(*args):
@@ -45,7 +46,13 @@ def gui():
     motion = choose("--menu", "Window animations", "expressive", "Expressive", "balanced", "Balanced", "snappy", "Fast", "reduced", "Reduced motion")
     if motion is None:
         return
-    apply(mode, density, int(blur), motion)
+    refraction = choose("--menu", "Optical refraction", "auto", "Automatic (GPU with software fallback)", "on", "Force refraction (may be slow in VMs)", "off", "Stock blur")
+    if refraction is None:
+        return
+    strength = choose("--slider", "Lens strength (12 recommended)", "1", "20", "1")
+    if strength is None:
+        return
+    apply(mode, density, int(blur), motion, refraction, int(strength))
     call("kdialog", "--title", "Dreams Glass", "--msgbox", "Appearance applied. Other personalization options are in System Settings.")
 
 
@@ -55,11 +62,13 @@ def main():
     parser.add_argument("--density", choices=DENSITY, default="balanced")
     parser.add_argument("--blur", type=int, choices=range(1, 16), default=8)
     parser.add_argument("--motion", choices=("expressive", "balanced", "snappy", "reduced"), default="balanced")
+    parser.add_argument("--refraction", choices=("auto", "on", "off"), default="auto")
+    parser.add_argument("--strength", type=int, choices=range(1,21), default=12)
     args = parser.parse_args()
     if os.geteuid() == 0 or os.getenv("XDG_SESSION_TYPE") != "wayland" or not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
         parser.error("Run as a user in the Dreams Glass Wayland session")
     if args.theme:
-        apply(args.theme, args.density, args.blur, args.motion)
+        apply(args.theme, args.density, args.blur, args.motion, args.refraction, args.strength)
     else:
         gui()
 

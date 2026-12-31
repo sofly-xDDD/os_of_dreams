@@ -5,8 +5,8 @@
 Настоящий Arch Linux x86_64 с Plasma Desktop/KWin Wayland, а не веб-симуляция.
 Режим Dreams Glass по умолчанию, Dreams Desktop (Android) сохранён в SDDM,
 как и стандартный Plasma. Liquid Glass здесь — оригинальные SVG-материалы,
-нативное размытие/compositing KWin; полное оптическое преломление Apple
-и точный аналог Windows Snap Assist пока не реализованы.
+нативное размытие/compositing KWin; оптическое преломление реализовано нативным GLSL-эффектом с физической
+моделью линзы. Точный аналог Windows Snap Assist пока не реализован.
 
 См. [Dreams Glass: компоненты, установка и приёмка](docs/LIQUID-GLASS.md).
 

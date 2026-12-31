@@ -33,7 +33,7 @@ def svg(dark, opaque=False, density=None):
     # A composited background, not a screenshot; KWin supplies real blur.
     # Crop one continuous frame into native-size corner/edge elements.
     tint = "#202737" if dark else "#e5edf8"
-    face = "1" if opaque else str(density) if density is not None else ".76" if dark else ".69"
+    face = "1" if opaque else str(density) if density is not None else ".69" if dark else ".60"
     edge = ".30" if dark else ".82"
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">',
            '<defs>',
@@ -113,7 +113,7 @@ def generate(root, layout):
                 data = svg(dark, opacity)
                 ET.fromstring(data)
                 put(root, f"{base}/{folder}{rel}", data)
-        for key, label, density in (("Clear", "Clear glass", .68 if dark else .58), ("Frost", "Frosted glass", .88), ("Solid", "Solid glass", 1.0)):
+        for key, label, density in (("Clear", "Clear glass", .64 if dark else .52), ("Frost", "Frosted glass", .88), ("Solid", "Solid glass", 1.0)):
             variant = theme + key
             variant_base = f"usr/share/plasma/desktoptheme/{variant}"
             put(root, variant_base + "/metadata.json", manifest(variant, name + " · " + label, "Adjust glass opacity", "Plasma/Theme"))

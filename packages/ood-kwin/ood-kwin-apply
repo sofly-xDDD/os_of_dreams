@@ -54,7 +54,7 @@ def settings(profile, reduced):
     motion = name != "reduced"
     plugins = {
         "oodmotion": name == "expressive", "scale": name in ("balanced", "snappy"),
-        "fade": False, "glide": False, "blur": motion, "maximize": motion,
+        "fade": False, "glide": False, "blur": motion, "glass": False, "maximize": motion,
         "magiclamp": False, "squash": motion, "slide": motion, "fadedesktop": False,
     }
     scale = {"Duration": p.duration, "InScale": p.enter_scale, "OutScale": p.exit_scale}
@@ -206,8 +206,17 @@ def main():
         save(plan, args.root / "etc/skel/.config", args.root / ENV_FILE, offline=True)
         plan["session"] = "offline"
     else:
+        if os.getenv("OOD_DESKTOP") == "glass":
+            # Never keep both mutually exclusive compositor effects enabled.
+            plan["kwinrc"]["Plugins"]["glassEnabled"] = False
         save(plan, Path.home() / ".config", Path("/") / ENV_FILE, offline=False)
         plan["session"] = refresh(plan["kwinrc"]["Plugins"])
+        if os.getenv("OOD_DESKTOP") == "glass" and shutil.which("ood-refraction"):
+            # Preserve the selected Auto/On/Off mode after changing motion.
+            try:
+                subprocess.run(["ood-refraction", "--restore"], check=True, timeout=30, stdout=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"Refraction fallback: {error}", file=sys.stderr)
     print(json.dumps(plan, indent=2))
 
 

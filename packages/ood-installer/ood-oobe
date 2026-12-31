@@ -94,6 +94,7 @@ def apply(args, state):
         if not args.wallpaper:
             commands.append(["plasma-apply-colorscheme", theme])
         commands.append(["plasma-apply-desktoptheme", theme])
+        commands.append(["ood-refraction", "--restore"])
     env = dict(os.environ, OOD_COLOR_SCHEME=args.theme)
     if args.dry_run:
         for command in commands:

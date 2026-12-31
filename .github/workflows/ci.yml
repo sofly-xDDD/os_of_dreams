@@ -21,7 +21,7 @@ jobs:
       - name: Install test dependencies
         run: |
           python3 -m venv "$RUNNER_TEMP/ood"
-          "$RUNNER_TEMP/ood/bin/pip" install Pillow PyYAML
+          "$RUNNER_TEMP/ood/bin/pip" install Pillow PyYAML numpy moderngl==5.12.0 glcontext==3.0.0
           echo "$RUNNER_TEMP/ood/bin" >> "$GITHUB_PATH"
       - name: Validate workflow
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 .github/workflows/ci.yml
@@ -30,6 +30,14 @@ jobs:
           node --version
           python3 -c 'import PIL, yaml'
           ./ci/check.sh
+      - name: Render pinned optical shader in headless Mesa
+        env:
+          MESA_SHADER_CACHE_DISABLE: "true"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          curl -fsSL --retry 3 https://codeload.github.com/4v3ngR/kwin-effects-glass/tar.gz/a589608d036b3742b3cbae1632428419ededadb3 -o "$RUNNER_TEMP/ood-glass.tar.gz"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/opengl/sdf.glsl -o "$RUNNER_TEMP/kwin-sdf.glsl"
+          python native/ood-refraction/verify_shader.py "$RUNNER_TEMP/ood-glass.tar.gz" "$RUNNER_TEMP/kwin-sdf.glsl"
 
   archiso:
     needs: checks
@@ -52,7 +60,7 @@ jobs:
             cache/pacman
             !cache/pacman/ood-*
             !cache/pacman/*.part
-          key: pacman-x86_64-${{ hashFiles('profile/packages.x86_64', 'packages/*/PKGBUILD', 'ci/arch-build.sh') }}-${{ github.run_id }}
+          key: pacman-x86_64-${{ hashFiles('profile/packages.x86_64', 'packages/*/PKGBUILD', 'native/*/PKGBUILD', 'ci/arch-build.sh') }}-${{ github.run_id }}
           restore-keys: |
             pacman-x86_64-
       - name: Free disk space for Arch ISO

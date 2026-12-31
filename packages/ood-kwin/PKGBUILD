@@ -1,15 +1,17 @@
 pkgname=ood-kwin
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='KWin 6 motion profiles and Dreams Motion window effect for OS of Dreams'
 arch=('any')
 license=('LicenseRef-Unknown')
 depends=('bash' 'coreutils' 'python' 'kwin>=6' 'breeze')
 optdepends=('qt6-tools: apply changes to the current Wayland session via qdbus6')
-source=('install.sh' 'ood-kwin-apply' 'metadata.json' 'main.js' 'main.xml')
+source=('ood-refraction' 'ood-refraction.desktop' 'install.sh' 'ood-kwin-apply' 'metadata.json' 'main.js' 'main.xml')
 sha256sums=(
-    '296e8e86bcd6f351c3bd60c7ea830ca12dfce65388fff41b6ff056467cb9e8cc'
-    'f0f4bd4c0d54bb7e3dd460527a2c25b7f1124f3a86c3b49f8b714a7369579d5e'
+    '984e48decfc08a0f57c8cd70f203c9c475d9f6b02f9aed3177d9cf0f56d5751d'
+    '258a9f31a15a8fb103e643b06d3bc62c799ef46cc0f9250e9bc2dab78726606d'
+    'a8c5317ab99f2a29c762860ed71f201ba90354e6270fa84f859af19fba7220f9'
+    '39bd25753b70b6ec516b0aeefb2e441e73ead649ed9e4905f5b5dc6bd225c60d'
     '12d5c78a38b4df0e4c76bfeaf784c01c48df9da1ae28488d670a8c942382255e'
     'bf861e08c9eee36ce3560b52f293cb07a7927cec92812b731f789134dc77bfa4'
     'b85bd9f8a6768072859b1d4a832cb938a38ffe17842fdceddf6a37bc50ceca1b'

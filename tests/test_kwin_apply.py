@@ -117,7 +117,9 @@ class Motion(unittest.TestCase):
         self.invoke(OOD_MOTION_PROFILE="invalid", success=False)
         self.invoke(OOD_REDUCED_MOTION="invalid", success=False)
         self.invoke("--profile", "unknown", success=False)
-        self.assertFalse((self.root / "etc").exists())
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.env.exists())
+        self.assertTrue((self.root / "etc/xdg/autostart/ood-refraction.desktop").is_file())
 
     def test_user_fallback(self):
         plan = API["settings"]("snappy", False)

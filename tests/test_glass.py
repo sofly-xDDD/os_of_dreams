@@ -30,7 +30,7 @@ class Glass(unittest.TestCase):
                         self.assertIn("mask-" + pos, ids)
             clear = themes / "DreamsGlassDayClear" / "widgets/panel-background.svg"
             solid = themes / "DreamsGlassDaySolid" / "widgets/panel-background.svg"
-            self.assertIn('stop-opacity="0.58"', clear.read_text())
+            self.assertIn('stop-opacity="0.52"', clear.read_text())
             self.assertIn('stop-opacity="1.0"', solid.read_text())
 
     def test_layout_native_components_and_preservation(self):
@@ -53,7 +53,7 @@ class Glass(unittest.TestCase):
                 p = repo / (name + "-0.1-1-any.pkg.tar.zst")
                 p.touch()
                 Path(str(p) + ".sig").touch()
-            self.assertEqual(len(m["archives"](repo)), 6)
+            self.assertEqual(len(m["archives"](repo)), 7)
             Path(str(p) + ".sig").unlink()
             with self.assertRaises(RuntimeError):
                 m["archives"](repo)

@@ -5,11 +5,11 @@ set -euo pipefail
 [[ -d /source && -d /export && ! -e /build ]]
 mkdir /build
 cd /build
-cp -R /source/{build.sh,packages,profile} .
+cp -R /source/{build.sh,packages,native,profile} .
 mkdir -p repo/x86_64
 pacman-key --init
 pacman-key --populate archlinux
-pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn archinstall
+pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn archinstall kwin extra-cmake-modules cmake ninja qt6-tools vulkan-headers gettext kcmutils kguiaddons ki18n kdecoration
 
 # Smoke-test local plugin import using the same installed Arch API as the ISO.
 python - <<'PY_PLUGIN'
@@ -23,7 +23,7 @@ visudo -cf profile/airootfs/etc/sudoers.d/10-dreamer-installer
 # These packages contain interpreted sources. All check() dependencies are
 # installed above. pacstrap resolves the full runtime dependency graph below.
 useradd -m -U builder
-chown -R builder:builder packages
+chown -R builder:builder packages native
 for dir in packages/ood-*; do
     (
         cd "$dir"
@@ -33,6 +33,13 @@ for dir in packages/ood-*; do
     cp "$dir"/*.pkg.tar.zst repo/x86_64/
 done
 
+# Build the pinned native shader effect against exactly the KWin in the ISO.
+(
+    cd native/ood-refraction
+    runuser -u builder -- makepkg --verifysource --noconfirm
+    runuser -u builder -- makepkg --nodeps --check --noconfirm --nosign
+    cp ./*.pkg.tar.zst /build/repo/x86_64/
+)
 # A restored Actions cache can contain local packages signed by an earlier
 # ephemeral CI key, even with cache exclusions. Remove only generated OOD
 # packages and detached signatures before pacstrap; keep upstream Arch cache.
@@ -68,5 +75,6 @@ xorriso -osirrox on -indev "${images[0]}" -extract /arch/pkglist.x86_64.txt out/
 for dir in packages/ood-*; do
     awk -v name="${dir##*/}" '$1 == name {print; found=1} END {exit !found}' out/pkglist.x86_64.txt
 done
-pacman -Q archiso pacman > out/builder.txt
+awk '$1 == "ood-refraction" {print; found=1} END {exit !found}' out/pkglist.x86_64.txt
+pacman -Q archiso pacman kwin > out/builder.txt
 cp out/*.iso out/*.iso.sha256 out/pkglist.x86_64.txt out/builder.txt /export/

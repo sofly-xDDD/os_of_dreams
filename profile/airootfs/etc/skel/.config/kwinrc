@@ -10,6 +10,7 @@ scaleEnabled=true
 fadeEnabled=false
 glideEnabled=false
 blurEnabled=true
+glassEnabled=false
 maximizeEnabled=true
 magiclampEnabled=false
 squashEnabled=true

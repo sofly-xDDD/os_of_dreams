@@ -12,6 +12,7 @@ done
 
 packages=(ood-windows ood-m3 ood-kwin ood-installer ood-snapshots ood-desktop)
 [[ $# == 0 || ( $# == 1 && $1 == --local-repo ) ]] || die 'Использование: ./build.sh [--local-repo]'
+if (( $# )); then packages+=(ood-refraction); fi
 base=/usr/share/archiso/configs/releng
 [[ -f $base/profiledef.sh ]] || die 'Установите archiso с профилем releng'
 mkdir -p work out

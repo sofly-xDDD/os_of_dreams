@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Switch the live KWin backdrop between real Snell refraction and stock blur."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+PLUGIN = Path("/usr/lib/qt6/plugins/kwin/effects/plugins/glass.so")
+PREFS = "ood-glassrc"
+PRESET = {
+    # Values as defined by upstream blur.kcfg, not arbitrary shader uniforms.
+    # RefractionStrength / 20 => 0.6, IOR 1.6. EdgeSize * 10 => 20 px.
+    "PhysicallyBasedRefraction": True, "RefractionStrength": 12,
+    "RefractionNormalPow": 3, "RefractionEdgeSize": 2,
+    "RefractionRGBFringing": 1, "RefractionOffsetStrength": 5,
+    "RefractionBevelIntensity": 11, "BodyRefraction": True,
+    "BodyRefractionReach": 28, "BodyRefractionStrength": 25,
+    "RimGlow": True, "RimSpecular": True, "RimSpecularScale": 8,
+    "RimWidth": 14, "RimGlowColorMix": True, "RimAdaptToRefraction": True,
+    "RimAdaptMultiplier": 3, "GlowColor": "#80ffffff",
+    "EdgeLighting": True, "NoiseStrength": 0, "DockNoiseStrength": 0,
+    "BlurStrength": 3, "DockBlurStrength": 2, "BlurFinetune": 2,
+    "DockBlurFinetune": 2, "BlurDecorations": False,
+    "IgnoreContentBlurRegion": False, "FakeBlur": False,
+    "TopCornerRadius": 0, "BottomCornerRadius": 0, "DockCornerRadius": 17,
+    "MenuCornerRadius": 17, "UseDeclaredCornerRadius": False,
+    "RefractionExcludeWindows": True, "RefractionExcludeWidgets": False,
+    "RefractionExcludeDocks": False, "RefractionExcludeMenus": False,
+    "RefractionExcludeTooltips": False, "RefractionExcludeOSD": False,
+}
+
+def cmd(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=5).stdout.strip()
+
+def read(file, group, key, default=""):
+    return cmd("kreadconfig6", "--file", file, "--group", group, "--key", key, "--default", str(default))
+
+def write(file, group, key, value):
+    if isinstance(value, bool):
+        value = str(value).lower()
+    cmd("kwriteconfig6", "--file", file, "--group", group, "--key", key, str(value))
+
+def effect(method, *args):
+    return cmd("qdbus6", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects." + method, *args)
+
+def loaded():
+    return set(effect("loadedEffects").split())
+
+def kwin_info():
+    return cmd("qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation")
+
+def is_hardware(info):
+    info = info.lower()
+    # Do not silently force a heavy real-time shader on CPU emulation.
+    match = re.search(r"^\s*opengl renderer(?: string)?\s*:\s*(.+)$", info, re.M)
+    return bool(match) and not any(x in match.group(1) for x in ("llvmpipe", "softpipe", "swrast", "software rasterizer"))
+
+def seed():
+    if read(PREFS, "Refraction", "Initialized", "false") == "true":
+        return
+    for key, value in PRESET.items():
+        write("kwinrc", "Effect-blurplus", key, value)
+    write(PREFS, "Refraction", "Initialized", True)
+
+def fallback(use_blur):
+    write("kwinrc", "Plugins", "glassEnabled", False)
+    write("kwinrc", "Plugins", "blurEnabled", use_blur)
+    if "glass" in loaded():
+        effect("unloadEffect", "glass")
+    if use_blur and "blur" not in loaded():
+        effect("loadEffect", "blur")
+    elif not use_blur and "blur" in loaded():
+        effect("unloadEffect", "blur")
+    return "blur" if use_blur and "blur" in loaded() else "off"
+
+def activate(mode):
+    reduced = read("kwinrc", "KDE", "AnimationDurationFactor", "1") in ("0", "0.0")
+    if mode == "off" or reduced or not PLUGIN.is_file():
+        return fallback(not reduced)
+    if mode == "auto" and not is_hardware(kwin_info()):
+        return fallback(not reduced)
+    effects = loaded()
+    if "glass" in effects and "blur" not in effects:
+        effect("reconfigureEffect", "glass")
+        return "glass"
+    # First unload stock blur (the two plugins must never run together).
+    # Persist a safe baseline *before* trying the new effect. If a driver or
+    # ABI crashes while loading, the next startup will not auto-load Glass.
+    fallback(False)
+    write("kwinrc", "Plugins", "translucencyEnabled", False)
+    if "translucency" in loaded():
+        effect("unloadEffect", "translucency")
+    marker = Path.home() / ".local/state/os_of_dreams/refraction-starting"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("Glass effect loading\n")
+    try:
+        if effect("loadEffect", "glass") != "true" or "glass" not in loaded():
+            return fallback(True)
+        effect("reconfigureEffect", "glass")
+        write("kwinrc", "Plugins", "glassEnabled", True)
+        return "glass"
+    except (OSError, subprocess.SubprocessError):
+        # If KWin still responds, restore the standard effect. If it crashed
+        # and D-Bus is gone, leave the attempt marker for the next login.
+        state = fallback(True)
+        marker.unlink(missing_ok=True)
+        return state
+    finally:
+        # A successful query proves the compositor survived the attempted load.
+        try:
+            loaded()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        else:
+            marker.unlink(missing_ok=True)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("auto", "on", "off"))
+    parser.add_argument("--strength", type=int, choices=range(1,21))
+    parser.add_argument("--blur", type=int, choices=range(1,16))
+    parser.add_argument("--restore", action="store_true")
+    parser.add_argument("--preset", action="store_true", help="reset to Dreams optical material")
+    args = parser.parse_args()
+    if args.restore and os.getenv("OOD_DESKTOP") != "glass":
+        return
+    if os.geteuid() == 0 or os.getenv("XDG_SESSION_TYPE") != "wayland" or not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
+        parser.error("Use a regular user's Dreams Glass Wayland session")
+    # KWin may still be starting during graphical autostart.
+    for attempt in range(10):
+        try:
+            loaded()
+            break
+        except (OSError, subprocess.SubprocessError):
+            if attempt == 9:
+                raise
+            time.sleep(.5)
+    marker = Path.home() / ".local/state/os_of_dreams/refraction-starting"
+    if marker.exists():
+        # A previous activation did not return. Do not retry until explicitly
+        # requested by the user; keep a usable desktop on broken drivers.
+        if not args.mode or args.mode == "off":
+            write(PREFS, "Refraction", "Mode", "off")
+        marker.unlink(missing_ok=True)
+    seed()
+    if args.preset:
+        for key, value in PRESET.items():
+            write("kwinrc", "Effect-blurplus", key, value)
+    if args.mode:
+        write(PREFS, "Refraction", "Mode", args.mode)
+    mode = args.mode or read(PREFS, "Refraction", "Mode", "auto")
+    if mode not in ("auto","on","off"):
+        mode = "auto"
+    if args.strength is not None:
+        write("kwinrc", "Effect-blurplus", "RefractionStrength", args.strength)
+    if args.blur is not None:
+        write("kwinrc", "Effect-blurplus", "BlurStrength", args.blur)
+        write("kwinrc", "Effect-blurplus", "DockBlurStrength", max(1,args.blur - 1))
+    print(activate(mode))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"ood-refraction: {error}")

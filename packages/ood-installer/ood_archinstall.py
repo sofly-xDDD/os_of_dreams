@@ -9,7 +9,7 @@ import tempfile
 
 __archinstall__version__ = 4.0
 REPO = Path("/usr/share/os-of-dreams/install-repo")
-OOD = ("ood-desktop", "ood-installer", "ood-kwin", "ood-m3", "ood-snapshots", "ood-windows")
+OOD = ("ood-desktop", "ood-installer", "ood-kwin", "ood-m3", "ood-refraction", "ood-snapshots", "ood-windows")
 
 
 def run(*args, **kwargs):
@@ -57,6 +57,14 @@ def copy_defaults(source, target):
 def install(target, repo=REPO):
     target_guard(target)
     pkgs = archives(repo)
+    optical = next(p for p in pkgs if p.name.startswith("ood-refraction-"))
+    info = run("bsdtar", "-xOf", optical, ".PKGINFO", capture_output=True, text=True).stdout
+    abi = re.search(r"(?m)^depend = kwin=(.+)$", info)
+    current = run("/usr/bin/arch-chroot", target, "/usr/bin/pacman", "-Q", "kwin",
+                  capture_output=True, text=True).stdout.strip().split(maxsplit=1)
+    if not abi or len(current) != 2 or abi.group(1).strip() != current[1]:
+        pkgs.remove(optical)
+        print("Dreams Glass: KWin ABI differs from the ISO; using stock blur until the refraction package is rebuilt.", flush=True)
     fingerprint = (repo / "fingerprint").read_text().strip()
     if not re.fullmatch(r"[A-F0-9]{40,64}", fingerprint):
         raise RuntimeError("Malformed build key fingerprint")
@@ -74,7 +82,7 @@ def install(target, repo=REPO):
     try:
         # Official repository packages are installed first. No disabled signatures
         # and no unsigned payloads. A temporary, locally trusted CI public key
-        # verifies only the six explicitly listed OOD package archives.
+        # verifies only the explicitly listed OOD package archives.
         for pkg in pkgs:
             shutil.copyfile(pkg, temp / pkg.name)
             sig = Path(str(pkg) + ".sig")
