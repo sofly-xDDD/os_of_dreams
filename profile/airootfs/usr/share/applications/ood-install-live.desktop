@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Install OS of Dreams
-Name[ru]=Установить OS of Dreams
-Comment=Guided install with Dreams Glass and OS packages
-Exec=sudo -n /usr/bin/ood-install-live
-Icon=drive-harddisk
-Terminal=true
-Categories=System;

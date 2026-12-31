@@ -1,1 +1,1 @@
-dreamer ALL=(root) NOPASSWD: /usr/bin/archinstall "", /usr/bin/ood-install-live ""
+dreamer ALL=(root) NOPASSWD: /usr/bin/ood-install-live --backend

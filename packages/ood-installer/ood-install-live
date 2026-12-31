@@ -1,19 +1,347 @@
-#!/usr/bin/env bash
-# Guided installation only: archinstall performs and confirms disk selection.
-set -euo pipefail
-[[ $# == 0 && $EUID == 0 && -t 0 && -t 1 ]] || { echo "Run in a live terminal: sudo ood-install-live"; exit 2; }
-mountpoint -q /run/archiso/bootmnt || { echo "Requires OS of Dreams Live"; exit 2; }
-repo=/usr/share/os-of-dreams/install-repo
-[[ -s $repo/public.gpg && -s $repo/fingerprint && -s $repo/install-packages.txt ]] || { echo "This ISO lacks the signed disk-install bundle. Use a CI-built ISO."; exit 2; }
-printf '%s\n' "OS of Dreams: select ONLY the intended target drive in archinstall." "Choose GRUB, a regular user with a password, and enable multilib for the Windows compatibility layer." "The bundled plugin installs Dreams Glass and the signed OS packages before creating user accounts."
-# Fail before the destructive install menu if the local API cannot load our hook.
-python3 - <<'PY_PREFLIGHT'
+#!/usr/bin/env python3
+"""Native OS of Dreams Installer. Only the authenticated live backend writes disks."""
+import argparse
+import fcntl
+import json
+import os
+import pwd
 from pathlib import Path
-from archinstall.lib.plugins import load_plugin, plugins
-load_plugin(Path("/usr/share/os-of-dreams/installer/ood_archinstall.py"))
-if not any(type(p).__module__ == "ood_archinstall.py" and hasattr(p, "on_install") for p in plugins.values()):
-    # Loader namespace is version-specific; the local path key is also accepted.
-    if not any(k.startswith("ood_archinstall") and hasattr(p, "on_install") for k, p in plugins.items()):
-        raise SystemExit("OS of Dreams installer plugin failed to load; no disk changes made")
-PY_PREFLIGHT
-exec /usr/bin/archinstall --plugin /usr/share/os-of-dreams/installer/ood_archinstall.py
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+PLUGIN = Path("/usr/share/os-of-dreams/installer/ood_archinstall.py")
+TARGET = Path("/mnt/archinstall")
+MIN_SIZE = 32 * 2**30
+LAYOUTS = {"us": "en_US.UTF-8", "de": "de_DE.UTF-8", "ru": "ru_RU.UTF-8"}
+
+
+def live_session():
+    return (Path("/run/archiso/bootmnt").is_mount()
+            and Path("/etc/arch-release").is_file()
+            and os.uname().machine == "x86_64")
+
+
+def mounted_or_busy(node):
+    if any(node.get("mountpoints") or []) or node.get("ro") not in (False, 0, "0"):
+        return True
+    return any(child.get("type") != "part" or mounted_or_busy(child)
+               for child in node.get("children", []))
+
+
+def disk_identity(node):
+    return {key: node.get(key) for key in
+            ("path", "size", "serial", "wwn", "maj:min", "log-sec", "ptuuid", "uuid")} | {
+                "children": [disk_identity(child) for child in node.get("children", [])]}
+
+
+def eligible_disks(info):
+    result = []
+    for node in info.get("blockdevices", []):
+        path = node.get("path", "")
+        if (node.get("type") == "disk" and re.fullmatch(r"/dev/[a-zA-Z0-9._+-]+", path)
+                and isinstance(node.get("size"), int) and node["size"] >= MIN_SIZE
+                and node.get("log-sec") in (512, 4096) and not mounted_or_busy(node)):
+            result.append(node)
+    return result
+
+
+def disks():
+    raw = subprocess.check_output(["lsblk", "--json", "--bytes", "--tree", "--output",
+        "NAME,PATH,TYPE,SIZE,RO,MOUNTPOINTS,MODEL,SERIAL,LOG-SEC,MAJ:MIN,WWN,PTUUID,UUID"], text=True)
+    return eligible_disks(json.loads(raw))
+
+
+def validate_request(data, candidates, encrypted=False):
+    if not isinstance(data, dict):
+        raise ValueError("Invalid installer request")
+    selected = None
+    for node in candidates:
+        if disk_identity(node) == data.get("disk"):
+            selected = node
+            break
+    if not selected or data.get("confirm") != selected["path"] or data.get("erase") is not True:
+        raise ValueError("Disk changed, is mounted, or explicit disk erase confirmation is missing")
+    username = data.get("username", "")
+    hostname = data.get("hostname", "")
+    password = data.get("enc_password" if encrypted else "password", "")
+    if not isinstance(username, str) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", username) or username in (
+            "root", "daemon", "bin", "sys", "nobody", "dreamer", "gdm", "systemd-network", "systemd-resolve"):
+        raise ValueError("Choose a valid, non-system username (lower-case letters, digits, underscores)")
+    try:
+        pwd.getpwnam(username)
+    except KeyError:
+        pass
+    else:
+        raise ValueError("Username conflicts with an existing system account")
+    if not isinstance(hostname, str) or not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", hostname):
+        raise ValueError("Choose a valid hostname")
+    if encrypted:
+        if not isinstance(password, str) or not re.fullmatch(r"\$6\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}", password):
+            raise ValueError("Invalid encrypted administrator credential")
+    elif not isinstance(password, str) or not 8 <= len(password) <= 128 or "\x00" in password or "\n" in password or "\r" in password:
+        raise ValueError("Password must contain 8–128 characters, without line breaks")
+    if data.get("layout") not in LAYOUTS or data.get("filesystem") not in ("ext4", "btrfs"):
+        raise ValueError("Unsupported keyboard layout or filesystem")
+    if not isinstance(data.get("timezone"), str):
+        raise ValueError("Invalid timezone")
+    try:
+        ZoneInfo(data["timezone"])
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("Unknown timezone (example: Europe/Berlin)") from None
+    return selected
+
+
+def hash_password(password):
+    # Never transmit a plaintext password across sudo (which may log I/O).
+    return subprocess.check_output(["/usr/bin/openssl", "passwd", "-6", "-stdin"],
+                                   input=password + "\n", text=True).strip()
+
+
+def make_config(data, disk, uefi=True):
+    sec = {"value": disk["log-sec"], "unit": "B"}
+    def size(n):
+        return {"value": n, "unit": "MiB", "sector_size": sec}
+    def partition(start, length, fs, mount, flags):
+        return {"obj_id": str(uuid.uuid4()), "status": "create", "type": "primary",
+                "start": size(start), "size": size(length), "fs_type": fs,
+                "mountpoint": mount, "mount_options": [], "flags": flags, "dev_path": None,
+                "btrfs": []}
+    return {
+        "disk_config": {"config_type": "default_layout", "device_modifications": [{
+            "device": disk["path"], "wipe": True, "partitions": [
+                partition(1, 1024, "fat32", "/boot", ["boot", "esp"] if uefi else ["boot"]),
+                partition(1025, disk["size"] // 2**20 - 1027, data["filesystem"], "/", [])]}]},
+        "bootloader_config": {"bootloader": "Grub", "uki": False, "removable": uefi},
+        "hostname": data["hostname"], "kernels": ["linux"], "timezone": data["timezone"],
+        "ntp": True, "network_config": {"type": "nm"},
+        "locale_config": {"kb_layout": data["layout"], "sys_lang": LAYOUTS[data["layout"]], "sys_enc": "UTF-8"},
+        "mirror_config": {"optional_repositories": ["multilib"]},
+        "services": ["gdm", "NetworkManager"],
+    }
+
+
+def require_clean_target():
+    if TARGET.is_symlink() or TARGET.resolve() != TARGET or TARGET.is_mount():
+        raise RuntimeError("Installation mount point is busy; restart the live system")
+    if TARGET.exists() and any(TARGET.iterdir()):
+        raise RuntimeError("Installation mount point is not empty; restart the live system")
+
+
+def verified_install(username):
+    if not TARGET.is_mount():
+        raise RuntimeError("No installed root filesystem was mounted")
+    for filename in ("etc/os-of-dreams/installed-profile", "etc/fstab", "boot/grub/grub.cfg", "boot/vmlinuz-linux", "boot/initramfs-linux.img"):
+        if not (TARGET / filename).is_file() or (TARGET / filename).stat().st_size == 0:
+            raise RuntimeError("Missing installed system file: " + filename)
+    if not any(line.startswith(username + ":") for line in (TARGET / "etc/passwd").read_text().splitlines()):
+        raise RuntimeError("Installed account missing")
+    if not (TARGET / "etc/systemd/system/display-manager.service").is_symlink():
+        raise RuntimeError("Graphical login was not enabled")
+    subprocess.run(["sync"], check=True)
+
+
+def backend():
+    if os.geteuid() != 0 or not live_session():
+        raise RuntimeError("Installer backend requires OS of Dreams Live and root")
+    with open("/run/lock/ood-installer.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        payload = sys.stdin.buffer.readline(65537)
+        if len(payload) > 65536:
+            raise ValueError("Installer request too large")
+        data = json.loads(payload)
+        del payload
+        require_clean_target()
+        disk = validate_request(data, disks(), encrypted=True)
+        if not Path(disk["path"]).is_block_device():
+            raise RuntimeError("Selected target is not a block device")
+        uefi = Path("/sys/firmware/efi").is_dir()
+        if not uefi and disk["size"] >= 2**41:
+            raise RuntimeError("Disks >= 2 TiB require booting the live installer in UEFI mode")
+        from archinstall.lib.version import get_version
+        if not re.fullmatch(r"4\.5(?:\.\d+)?", get_version()):
+            raise RuntimeError("Installer requires archinstall 4.5; use the supported ISO")
+        from archinstall.lib.plugins import load_plugin, plugins
+        from archinstall.lib.args import ArchConfig, Arguments
+        from archinstall.lib.bootloader.utils import validate_bootloader_layout
+        load_plugin(PLUGIN)
+        plugin = plugins.get(PLUGIN.name)
+        if plugin is None or not hasattr(plugin, "on_install"):
+            raise RuntimeError("Signed package installation hook failed to load")
+        sys.modules[PLUGIN.name].validate_bundle()
+        print("Signed installation bundle verified. Checking Arch installation configuration…", flush=True)
+        config = make_config(data, disk, uefi)
+        creds = {"users": [{"username": data["username"], "enc_password": data.pop("enc_password"),
+                            "sudo": True, "groups": []}]}
+        parsed = ArchConfig.from_config(config | creds, Arguments(silent=True, mountpoint=TARGET))
+        if not parsed.disk_config or len(parsed.disk_config.device_modifications) != 1 or not parsed.auth_config or len(parsed.auth_config.users) != 1:
+            raise RuntimeError("Archinstall rejected disk or account settings before writing")
+        failure = validate_bootloader_layout(parsed.bootloader_config, parsed.disk_config)
+        if failure:
+            raise RuntimeError(failure.description)
+        # Re-check identity and mounts after signature verification, immediately before running archinstall.
+        current = next((node for node in disks() if disk_identity(node) == data["disk"]), None)
+        if not current:
+            raise RuntimeError("Disk identity or mounts changed before installation")
+        require_clean_target()
+        with tempfile.TemporaryDirectory(prefix="ood-installer-", dir="/run") as tmp:
+            config_path, creds_path = Path(tmp) / "config.json", Path(tmp) / "creds.json"
+            config_path.write_text(json.dumps(config))
+            creds_path.touch(mode=0o600)
+            creds_path.write_text(json.dumps(creds))
+            del creds
+            print("Starting Arch installation. Keep power and internet connected.", flush=True)
+            result = subprocess.run(["/usr/bin/archinstall", "--silent", "--skip-wifi-check", "--skip-version-check", "--config", str(config_path),
+                "--creds", str(creds_path), "--mountpoint", str(TARGET), "--plugin", str(PLUGIN)],
+                stdin=subprocess.DEVNULL)
+            if result.returncode:
+                raise RuntimeError("archinstall failed; see installation output and /var/log/archinstall")
+        verified_install(data["username"])
+        print("Installation verified. You can reboot and remove the live medium.", flush=True)
+
+
+def gui():
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, GLib, Gtk
+    app = Adw.Application(application_id="org.osofdreams.Installer")
+    def activate(application):
+        window = application.get_active_window()
+        if window:
+            window.present()
+            return
+        window = Adw.ApplicationWindow(application=application, title="Install OS of Dreams", default_width=740, default_height=760)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.append(Adw.HeaderBar())
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        outer.append(scroll)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=24, margin_bottom=24, margin_start=32, margin_end=32)
+        scroll.set_child(body)
+        window.set_content(outer)
+        def label(text, css=None):
+            widget = Gtk.Label(label=text, xalign=0, wrap=True)
+            if css:
+                widget.add_css_class(css)
+            body.append(widget)
+            return widget
+        label("Make it your Dreams.", "title-1")
+        label("Install the real OS of Dreams on a disk. Internet is required to download current, signed Arch packages. No disk will be changed until you confirm its exact path.")
+        candidates = disks()
+        label("Target disk", "heading")
+        choices = [f'{d["path"]}  ·  {(d.get("model") or "Disk").strip()}  ·  {d["size"]/2**30:.1f} GiB' for d in candidates]
+        dd = Gtk.DropDown.new_from_strings(choices or ["No eligible, unmounted disk (32 GiB minimum)"])
+        body.append(dd)
+        label("Account and regional settings", "heading")
+        entries = {}
+        def entry(key, placeholder, initial="", secret=False):
+            widget = Gtk.PasswordEntry(show_peek_icon=True) if secret else Gtk.Entry()
+            widget.set_placeholder_text(placeholder)
+            widget.set_text(initial)
+            body.append(widget)
+            entries[key] = widget
+        entry("username", "Username (e.g. alex)")
+        entry("hostname", "Computer name", "dreams")
+        entry("password", "Administrator password (8+ characters)", secret=True)
+        entry("repeat", "Repeat password", secret=True)
+        entry("timezone", "Timezone (e.g. Europe/Berlin)", os.environ.get("TZ", "UTC"))
+        kb = Gtk.DropDown.new_from_strings(list(LAYOUTS)); body.append(kb)
+        fs = Gtk.DropDown.new_from_strings(["ext4", "btrfs"]); body.append(fs)
+        label("Erase confirmation", "heading")
+        label("ALL data on the selected disk will be permanently erased. Type its full path below. Disconnect other disks if unsure.", "error")
+        entry("confirm", "Type /dev/…")
+        erase = Gtk.CheckButton(label="I understand that all data on this disk will be deleted")
+        body.append(erase)
+        start = Gtk.Button(label="Erase disk and install")
+        start.add_css_class("destructive-action")
+        start.set_sensitive(bool(candidates))
+        body.append(start)
+        status = label("Ready")
+        logs = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        logscroll = Gtk.ScrolledWindow(min_content_height=180)
+        logscroll.set_child(logs)
+        body.append(logscroll)
+        running = False
+        def append(line):
+            buf = logs.get_buffer()
+            buf.insert(buf.get_end_iter(), line)
+            logs.scroll_to_iter(buf.get_end_iter(), 0.0, False, 0.0, 0.0)
+            return False
+        def complete(code):
+            nonlocal running
+            running = False
+            text = "Installed successfully. Shut down or reboot and remove the live medium." if code == 0 else "Installation failed. Read the log. Restart the live system before retrying."
+            status.set_text(text)
+            return False
+        def begin(_button):
+            nonlocal running
+            if running or not candidates:
+                return
+            data = {k: v.get_text() for k, v in entries.items() if k != "repeat"}
+            data |= {"disk": disk_identity(candidates[dd.get_selected()]), "erase": erase.get_active(),
+                     "layout": list(LAYOUTS)[kb.get_selected()], "filesystem": ["ext4", "btrfs"][fs.get_selected()]}
+            try:
+                if data["password"] != entries["repeat"].get_text():
+                    raise ValueError("Passwords do not match")
+                validate_request(data, disks())
+                data["enc_password"] = hash_password(data.pop("password"))
+                validate_request(data, disks(), encrypted=True)
+            except Exception as exc:
+                status.set_text(str(exc))
+                return
+            running = True
+            for control in [*entries.values(), dd, kb, fs, erase, start]:
+                control.set_sensitive(False)
+            for k in ("password", "repeat"):
+                entries[k].set_text("")
+            status.set_text("Installing… Do not power off.")
+            def worker():
+                try:
+                    proc = subprocess.Popen(["/usr/bin/sudo", "-n", "/usr/bin/ood-install-live", "--backend"],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, bufsize=1)
+                    proc.stdin.write(json.dumps(data) + "\n")
+                    proc.stdin.close()
+                    data.clear()
+                    for line in proc.stdout:
+                        GLib.idle_add(append, line)
+                    code = proc.wait()
+                except Exception as exc:
+                    GLib.idle_add(append, str(exc) + "\n")
+                    code = 1
+                GLib.idle_add(complete, code)
+            threading.Thread(target=worker, daemon=True).start()
+        start.connect("clicked", begin)
+        window.connect("close-request", lambda *_: running)
+        window.present()
+    app.connect("activate", activate)
+    return app.run([])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--backend", action="store_true")
+    mode.add_argument("--autostart", action="store_true")
+    args = parser.parse_args()
+    if args.backend:
+        backend()
+        return 0
+    if not live_session():
+        if args.autostart:
+            return 0
+        raise RuntimeError("Boot the OS of Dreams Live image to use this installer")
+    if os.geteuid() == 0:
+        raise RuntimeError("Launch ood-install-live as the live desktop user (without sudo)")
+    return gui()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError) as exc:
+        sys.exit(f"OS of Dreams installer: {exc}")

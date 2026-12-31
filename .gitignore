@@ -11,3 +11,8 @@ src/
 *.log
 packages/*/*.pkg.tar.*
 packages/*/*.src.tar.*
+
+__pycache__/
+*.pyc
+native/*/*.pkg.tar.*
+native/*/*.src.tar.*

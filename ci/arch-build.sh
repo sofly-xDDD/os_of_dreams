@@ -9,7 +9,16 @@ cp -R /source/{build.sh,packages,native,profile} .
 mkdir -p repo/x86_64
 pacman-key --init
 pacman-key --populate archlinux
-pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn archinstall kwin extra-cmake-modules cmake ninja qt6-tools vulkan-headers gettext kcmutils kguiaddons ki18n kdecoration
+# Resolve trusted packaging recipes' official dependencies in the Arch builder.
+# No third-party install scripts or AUR are used.
+if ! pacman-conf --repo-list | grep -Fxq multilib; then
+    printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+fi
+pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn archinstall glib2 unzip dconf
+mapfile -t builddeps < <(for d in native/ood-gnome-extensions native/ood-bottles; do
+    (cd "$d"; source PKGBUILD; printf '%s\n' "${depends[@]}" "${makedepends[@]}")
+done | sed -E 's/[<>=].*$//' | sort -u)
+pacman -S --noconfirm --needed "${builddeps[@]}"
 
 # Smoke-test local plugin import using the same installed Arch API as the ISO.
 python - <<'PY_PLUGIN'
@@ -19,6 +28,7 @@ load_plugin(Path("/build/packages/ood-installer/ood_archinstall.py"))
 assert any(k.startswith("ood_archinstall") and hasattr(p, "on_install") for k, p in plugins.items()), "Dreams installer plugin not loaded"
 PY_PLUGIN
 visudo -cf profile/airootfs/etc/sudoers.d/10-dreamer-installer
+OOD_TEST_ARCHINSTALL_API=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s /source/tests -p test_gnome_installer.py -v
 
 # These packages contain interpreted sources. All check() dependencies are
 # installed above. pacstrap resolves the full runtime dependency graph below.
@@ -33,13 +43,17 @@ for dir in packages/ood-*; do
     cp "$dir"/*.pkg.tar.zst repo/x86_64/
 done
 
-# Build the pinned native shader effect against exactly the KWin in the ISO.
-(
-    cd native/ood-refraction
-    runuser -u builder -- makepkg --verifysource --noconfirm
-    runuser -u builder -- makepkg --nodeps --check --noconfirm --nosign
-    cp ./*.pkg.tar.zst /build/repo/x86_64/
-)
+# Pinned, checksum-verified GNOME extensions and true native Bottles derivative.
+for dir in native/ood-gnome-extensions native/ood-bottles; do
+    (
+        cd "$dir"
+        runuser -u builder -- makepkg --verifysource --noconfirm
+        runuser -u builder -- makepkg --nodeps --check --noconfirm --nosign
+    )
+    cp "$dir"/*.pkg.tar.zst repo/x86_64/
+done
+python /source/ci/validate_gsettings.py packages/ood-gnome/dreams-dconf native/ood-gnome-extensions/src/prepared
+
 # A restored Actions cache can contain local packages signed by an earlier
 # ephemeral CI key, even with cache exclusions. Remove only generated OOD
 # packages and detached signatures before pacstrap; keep upstream Arch cache.
@@ -72,9 +86,9 @@ find /var/cache/pacman/pkg -maxdepth 1 -type f -name 'ood-*.pkg.tar.*' -delete
 images=(out/os_of_dreams-*.iso)
 [[ ${#images[@]} == 1 ]]
 xorriso -osirrox on -indev "${images[0]}" -extract /arch/pkglist.x86_64.txt out/pkglist.x86_64.txt
-for dir in packages/ood-*; do
+for dir in packages/ood-* native/ood-gnome-extensions native/ood-bottles; do
     awk -v name="${dir##*/}" '$1 == name {print; found=1} END {exit !found}' out/pkglist.x86_64.txt
 done
-awk '$1 == "ood-refraction" {print; found=1} END {exit !found}' out/pkglist.x86_64.txt
-pacman -Q archiso pacman kwin > out/builder.txt
+if grep -E '^(plasma[^ ]*|kwin[^ ]*|sddm|ood-refraction) ' out/pkglist.x86_64.txt; then exit 1; fi
+pacman -Q archiso pacman gnome-shell mutter > out/builder.txt
 cp out/*.iso out/*.iso.sha256 out/pkglist.x86_64.txt out/builder.txt /export/

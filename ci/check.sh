@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 for script in native/*/PKGBUILD build.sh ci/*.sh profile/profiledef.sh packages/ood-*/{PKGBUILD,install.sh} packages/ood-windows/ood-wininit; do
     bash -n -- "$script"
 done
 for script in packages/ood-*/*.js tests/*.js; do
-    node --check "$script"
+    node --check --input-type=module < "$script"
 done
 python3 -B - <<'PY'
 import json

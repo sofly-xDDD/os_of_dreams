@@ -117,7 +117,7 @@ def main():
         guard(args)
         if plan(args) != manifest:
             raise ValueError("Устройство изменилось")
-        subprocess.run(["/usr/bin/ood-install-live"], cwd="/", check=True)
+        raise ValueError("Для установки откройте ood-install-live без sudo в графической live-системе")
 
 
 if __name__ == "__main__":

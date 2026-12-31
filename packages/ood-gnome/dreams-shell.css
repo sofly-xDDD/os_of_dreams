@@ -1,0 +1,8 @@
+.dreams-brand { spacing: 9px; padding: 0 8px; }
+.dreams-emblem { icon-size: 20px; }
+/* Transparent panel and rounded system popovers; actual optics are BMS shader. */
+#panel { background-color: rgba(25,34,52,0.12); font-weight: 500; }
+#panel .panel-button { border-radius: 10px; }
+.popup-menu-content { border-radius: 22px; }
+.quick-settings { border-radius: 30px; }
+#dashtodockContainer #dash .dash-background { border-radius: 22px; border: 1px solid rgba(255,255,255,0.25); }

@@ -7,9 +7,10 @@ import stat
 import subprocess
 import tempfile
 
-__archinstall__version__ = 4.0
+__archinstall__version__ = 4.5
 REPO = Path("/usr/share/os-of-dreams/install-repo")
-OOD = ("ood-desktop", "ood-installer", "ood-kwin", "ood-m3", "ood-refraction", "ood-snapshots", "ood-windows")
+OOD = ("ood-gnome", "ood-gnome-extensions", "ood-installer", "ood-snapshots", "ood-windows")
+OPTIONAL = ("ood-bottles",)
 
 
 def run(*args, **kwargs):
@@ -29,8 +30,10 @@ def target_guard(target):
 
 def archives(repo=REPO):
     result = []
-    for package in OOD:
+    for package in (*OOD, *OPTIONAL):
         candidates = sorted(repo.glob(f"{package}-[0-9]*.pkg.tar.zst"))
+        if package in OPTIONAL and not candidates:
+            continue
         if len(candidates) != 1 or not Path(str(candidates[0]) + ".sig").is_file():
             raise RuntimeError("Missing or ambiguous signed package: " + package)
         if candidates[0].is_symlink() or Path(str(candidates[0]) + ".sig").is_symlink():
@@ -56,24 +59,7 @@ def copy_defaults(source, target):
 
 def install(target, repo=REPO):
     target_guard(target)
-    pkgs = archives(repo)
-    optical = next(p for p in pkgs if p.name.startswith("ood-refraction-"))
-    info = run("bsdtar", "-xOf", optical, ".PKGINFO", capture_output=True, text=True).stdout
-    abi = re.search(r"(?m)^depend = kwin=(.+)$", info)
-    current = run("/usr/bin/arch-chroot", target, "/usr/bin/pacman", "-Q", "kwin",
-                  capture_output=True, text=True).stdout.strip().split(maxsplit=1)
-    if not abi or len(current) != 2 or abi.group(1).strip() != current[1]:
-        pkgs.remove(optical)
-        print("Dreams Glass: KWin ABI differs from the ISO; using stock blur until the refraction package is rebuilt.", flush=True)
-    fingerprint = (repo / "fingerprint").read_text().strip()
-    if not re.fullmatch(r"[A-F0-9]{40,64}", fingerprint):
-        raise RuntimeError("Malformed build key fingerprint")
-    # Verify the exact bundled public key before trusting it in the target keyring.
-    result = run("gpg", "--batch", "--with-colons", "--show-keys", repo / "public.gpg",
-                 text=True, capture_output=True).stdout
-    primary = [line.split(":")[9] for line in result.splitlines() if line.startswith("fpr:")]
-    if primary != [fingerprint]:
-        raise RuntimeError("Bundle key does not match the fingerprint")
+    pkgs, fingerprint = validate_bundle(repo)
     temp = Path(tempfile.mkdtemp(prefix="ood-install-", dir=target / "var/tmp"))
     inside = "/" + str(temp.relative_to(target))
     trusted = False
@@ -98,20 +84,41 @@ def install(target, repo=REPO):
         conf.write_text(original.replace("[options]", "[options]\nLocalFileSigLevel = Required", 1))
         chroot("/usr/bin/pacman", "-U", "--config", inside + "/pacman.conf", "--noconfirm",
                *(inside + "/" + pkg.name for pkg in pkgs))
-        copy_defaults(Path("/etc/skel/.config"), target / "etc/skel/.config")
-        copy_defaults(Path("/etc/skel/.local/share"), target / "etc/skel/.local/share")
-        # No passwordless live user or autologin is transferred. SDDM uses the
-        # regular user created by archinstall, with password and real PAM.
-        run("systemctl", "--root", target, "enable", "sddm.service", "NetworkManager.service")
+        chroot("/usr/bin/dconf", "update")
+        run("systemctl", "--root", target, "enable", "gdm.service", "NetworkManager.service")
         run("systemctl", "--root", target, "set-default", "graphical.target")
         (target / "etc/os-of-dreams").mkdir(exist_ok=True)
-        (target / "etc/os-of-dreams/installed-profile").write_text("Dreams Glass\n")
+        (target / "etc/os-of-dreams/installed-profile").write_text("Dreams GNOME\n")
     finally:
         try:
             if trusted:
                 chroot("/usr/bin/pacman-key", "--delete", fingerprint)
         finally:
             shutil.rmtree(temp)
+
+
+def validate_bundle(repo=REPO):
+    pkgs = archives(repo)
+    for name in ("public.gpg", "fingerprint", "install-packages.txt"):
+        path = repo / name
+        if not path.is_file() or path.is_symlink():
+            raise RuntimeError("Missing or invalid install bundle: " + name)
+    fingerprint = (repo / "fingerprint").read_text().strip()
+    if not re.fullmatch(r"[A-F0-9]{40,64}", fingerprint):
+        raise RuntimeError("Malformed build key fingerprint")
+    # Verify the exact bundled public key before trusting it in the target keyring.
+    result = run("gpg", "--batch", "--with-colons", "--show-keys", repo / "public.gpg",
+                 text=True, capture_output=True).stdout
+    primary = [line.split(":")[9] for line in result.splitlines() if line.startswith("fpr:")]
+    if primary != [fingerprint]:
+        raise RuntimeError("Bundle key does not match the fingerprint")
+    for pkg in pkgs:
+        # gpgv verifies the detached signature against only the bundled key.
+        run("gpgv", "--keyring", repo / "public.gpg", str(pkg) + ".sig", pkg)
+    packages = repo.joinpath("install-packages.txt").read_text().splitlines()
+    if not packages or any(not re.fullmatch(r"[a-z0-9@._+-]+", name) for name in packages):
+        raise RuntimeError("Invalid application package manifest")
+    return pkgs, fingerprint
 
 
 class Plugin:

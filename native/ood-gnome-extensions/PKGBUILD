@@ -1,0 +1,44 @@
+# Signed, pinned distributions published and reviewed on extensions.gnome.org.
+pkgname=ood-gnome-extensions
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Reviewed GNOME 51 Dock, live optical refraction and Genie animation'
+arch=('any')
+url='https://extensions.gnome.org/'
+license=('GPL-2.0-or-later' 'GPL-3.0-or-later')
+depends=('gnome-shell>=51' 'glib2')
+makedepends=('unzip' 'python')
+source=(
+  'blur-my-shell-81.zip::https://extensions.gnome.org/download-extension/blur-my-shell@aunetx.shell-extension.zip?version_tag=80569'
+  'dash-to-dock-111.zip::https://extensions.gnome.org/download-extension/dash-to-dock@micxgx.gmail.com.shell-extension.zip?version_tag=79422'
+  'magic-lamp-25.zip::https://extensions.gnome.org/download-extension/compiz-alike-magic-lamp-effect@hermes83.github.com.shell-extension.zip?version_tag=76122'
+  'prepare_extensions.py'
+)
+noextract=('blur-my-shell-81.zip' 'dash-to-dock-111.zip' 'magic-lamp-25.zip')
+sha256sums=(
+ 'd59eddfe41c3e9c4ef770a93299066a2e92ee65d81415eae069ba5633a0caf0a'
+ '570c4f6ffffee71c13c6f97bc3beddf0f0edc3d0cef01dbc79473ffa3b2c92fb'
+ 'a3a445a0f0329b581fec6edd2c33f143eec9b267cbb9b028bb6d7bff990cc420'
+ 'c1ef94b77087d2fd9f86aa6f15f41557ff58ea0e014ea35569a0b1395c6613ed'
+)
+
+prepare() {
+  python "$srcdir/prepare_extensions.py" "$srcdir" "$srcdir/prepared"
+}
+
+check() {
+  for d in "$srcdir/prepared"/*; do
+    test -s "$d/metadata.json"
+    test -s "$d/schemas/gschemas.compiled"
+  done
+}
+
+package() {
+  mkdir -p "$pkgdir/usr/share/gnome-shell/extensions" "$pkgdir/usr/share/doc/$pkgname"
+  cp -a "$srcdir/prepared/"* "$pkgdir/usr/share/gnome-shell/extensions/"
+  install -Dm644 "$startdir/PKGBUILD" "$pkgdir/usr/share/doc/$pkgname/PKGBUILD"
+  install -Dm644 "$srcdir/prepare_extensions.py" "$pkgdir/usr/share/doc/$pkgname/prepare_extensions.py"
+  for file in "${noextract[@]}"; do
+    install -Dm644 "$srcdir/$file" "$pkgdir/usr/share/doc/$pkgname/$file"
+  done
+}

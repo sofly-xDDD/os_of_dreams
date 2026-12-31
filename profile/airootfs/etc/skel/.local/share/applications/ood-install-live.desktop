@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install OS of Dreams
+Exec=/usr/bin/ood-install-live
+Icon=ood-install-live
+Terminal=false
+Categories=System;

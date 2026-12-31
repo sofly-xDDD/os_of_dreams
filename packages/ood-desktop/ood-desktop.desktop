@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Dreams Desktop
-Comment=Android-inspired desktop session with windowed applications
-Comment[ru]=Рабочая среда в стиле Android с оконными приложениями
-Exec=/usr/bin/ood-desktop-session
-TryExec=/usr/bin/ood-desktop-session
-DesktopNames=KDE

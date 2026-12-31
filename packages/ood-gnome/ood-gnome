@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# GNOME session tools; no root or private Apple binaries.
+set -euo pipefail
+case "${1:-}" in
+  --reduced-motion)
+    gsettings set org.gnome.desktop.interface enable-animations false
+    gnome-extensions disable compiz-alike-magic-lamp-effect@hermes83.github.com || true ;;
+  --animations)
+    gsettings set org.gnome.desktop.interface enable-animations true
+    gnome-extensions enable compiz-alike-magic-lamp-effect@hermes83.github.com ;;
+  --safe)
+    gnome-extensions disable dreams-shell@os-of-dreams || true
+    gnome-extensions disable blur-my-shell@aunetx || true
+    gnome-extensions disable compiz-alike-magic-lamp-effect@hermes83.github.com || true ;;
+  --glass)
+    gnome-extensions enable blur-my-shell@aunetx
+    gnome-extensions enable dreams-shell@os-of-dreams
+    gnome-extensions enable dash-to-dock@micxgx.gmail.com ;;
+  *) printf 'Usage: ood-gnome --glass | --safe | --reduced-motion | --animations\n' ;;
+esac

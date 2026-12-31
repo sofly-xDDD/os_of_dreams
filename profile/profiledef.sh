@@ -11,3 +11,7 @@ pacman_conf="pacman.conf"
 
 # Restrict the live installer exception and do not install it onto the target.
 file_permissions["/etc/sudoers.d/10-dreamer-installer"]="0:0:440"
+
+# Faster compression and decompression than the previous XZ image.
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '12' '-b' '1M')

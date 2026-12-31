@@ -1,0 +1,39 @@
+pkgname=ood-gnome
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Dreams GNOME desktop profile and original retro TouchWiz-inspired 3D icon system'
+arch=('any')
+license=('LicenseRef-Unknown')
+depends=('bash' 'python' 'gnome-shell' 'gdm' 'gnome-control-center' 'nautilus' 'dconf' 'gtk4' 'adwaita-icon-theme')
+optdepends=('ood-gnome-extensions: optical refraction and Genie effects')
+install=ood-gnome.install
+source=('ood-gnome.install' 'install.sh' 'ood-gnome' 'dreams-icons.py' 'dreams-wallpapers.py' 'dreams-dconf' 'dconf-user' 'dreams-gtk.css' 'dreams-gtk4.css' 'dreams-shell.js' 'dreams-shell-metadata.json' 'dreams-shell.css' 'Dreams-01.png' 'Dreams-02.png' 'Dreams-03.png' 'Dreams-04.png' 'Dreams-05.png' 'Dreams-06.png' 'Dreams-07.png')
+sha256sums=(
+    '362e284556da18e99bbd4db57c1b5dd467cc54610fe442a78c0be533f6da3910'
+    '9f6036479b147cbc93fff7b151113fe163b875f4080d568122da22c95a4376d6'
+    '000b9df21f1366583cc021b336a07aa265de4f203df0d7360e8bfc85d33cdf12'
+    'a001a778939d95eb45a3caf6438814192927c5ce00b6a7be268833d8ffc0ca88'
+    '76c120cceb5d6371db70c67691c96ef65a141207a9960b649dc6cc4c35a97994'
+    'ab7adaefea11d326e10d2c2e8440abd6851214c41665aec2cb524899050c905b'
+    '51eec44d50e4f6ec4ba887f1420077e60170a936f71d1a677bbab90b5d4b4bcd'
+    'ed7e0d8012bf9e4a67010d3db5da9ecb954ec00bbca4d6ea214bbffd87391406'
+    '306a17be2e8ac144903fc53017e87892abf8b80b606bc35beab97cd1ecb6eb15'
+    'aca13b968e04f9487f62c8bc470702af57c0d60c97832cd43fbf63905831a076'
+    '94bce7ff8bc9d6fe59b04271919431a00af9876ca169ffdc78d16690dd1ecacb'
+    '127bd3a6cf7ccb8490bb31dc790b841215f1c64e873e4d05ff8972120cef1f9a'
+    '58c9e1de2cd78b6f21e29e6dadbf12046f6f3dc098c25450adb2d918ecddcc05'
+    'df52304f37fbd7f29f1141e34f43dc8ae895228775a5624eeafa0402b8477741'
+    '7df6623207dcaafcb1bf6b6a0374b23a52d0a045e3bd20a251d5d6223d1a6b1e'
+    'a749d1b3053fd567a06669ab10805313e18e7a7c966cdfb942a1fdf13397f97e'
+    'd3b681955d6e6e742f390585d842b42f2b8326cac42ef177bf0e121b1f6a381f'
+    '91d91cc6b6be2295a9b9a7f70128d39ac431a2a8749b8e93c77711295fe9b3d8'
+    'b01ea2cb35933f767767df11da6833c95af12a5daa2214279522afacc2ae0971'
+)
+check() {
+    bash -n install.sh ood-gnome
+    python -c "compile(open('dreams-icons.py').read(),'icons','exec')"
+    python -c "compile(open('dreams-wallpapers.py').read(),'wallpapers','exec')"
+}
+package() {
+    bash "$srcdir/install.sh" "$pkgdir"
+}

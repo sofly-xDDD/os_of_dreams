@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Dreams Glass Settings
-Name[ru]=Настройки Dreams Glass
-Comment=Theme, transparency, blur and motion
-Exec=ood-glass-control
-Icon=preferences-desktop-theme
-Terminal=false
-Categories=Settings;DesktopSettings;

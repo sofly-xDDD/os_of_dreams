@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Install OS of Dreams
+GenericName=System Installer
+Comment=Install OS of Dreams on a disk
+Exec=/usr/bin/ood-install-live
+Icon=drive-harddisk
+Terminal=false
+Categories=System;
+StartupNotify=true
+NoDisplay=true

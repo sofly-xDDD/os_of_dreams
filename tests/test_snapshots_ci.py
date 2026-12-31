@@ -172,7 +172,7 @@ class Release(unittest.TestCase):
 
     def test_package_integrity_and_installers(self):
         packages = sorted((ROOT / "packages").glob("ood-*"))
-        self.assertGreaterEqual(len(packages), 5)
+        self.assertGreaterEqual(len(packages), 4)
         for package in packages:
             with self.subTest(package=package.name), tempfile.TemporaryDirectory() as tmp:
                 stage = Path(tmp) / "stage with spaces"

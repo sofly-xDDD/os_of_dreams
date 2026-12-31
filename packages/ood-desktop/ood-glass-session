@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Real Plasma Desktop + KWin Wayland. Leave personal settings/layout intact.
-set -euo pipefail
-export PLASMA_DEFAULT_SHELL=org.kde.plasma.desktop
-export OOD_DESKTOP=glass
-exec /usr/lib/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland

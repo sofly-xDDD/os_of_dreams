@@ -3,7 +3,7 @@ name: OS of Dreams CI
 "on":
   pull_request:
   push:
-    branches: [dev, main, feat/android-desktop, feat/liquid-glass]
+    branches: [dev, main, feat/gnome-liquid-glass]
     tags: ['v0.*.*']
   workflow_dispatch:
 
@@ -21,7 +21,7 @@ jobs:
       - name: Install test dependencies
         run: |
           python3 -m venv "$RUNNER_TEMP/ood"
-          "$RUNNER_TEMP/ood/bin/pip" install Pillow PyYAML numpy moderngl==5.12.0 glcontext==3.0.0
+          "$RUNNER_TEMP/ood/bin/pip" install Pillow PyYAML
           echo "$RUNNER_TEMP/ood/bin" >> "$GITHUB_PATH"
       - name: Validate workflow
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 .github/workflows/ci.yml
@@ -30,22 +30,23 @@ jobs:
           node --version
           python3 -c 'import PIL, yaml'
           ./ci/check.sh
-      - name: Install Mesa software OpenGL for shader test
+      - name: Verify reviewed GNOME 51 extension archives and schemas
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libegl-dev libgl1 libgl1-mesa-dri
-      - name: Render pinned optical shader in headless Mesa
-        env:
-          MESA_SHADER_CACHE_DISABLE: "true"
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          curl -fsSL --retry 3 https://codeload.github.com/4v3ngR/kwin-effects-glass/tar.gz/a589608d036b3742b3cbae1632428419ededadb3 -o "$RUNNER_TEMP/ood-glass.tar.gz"
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/KDE/kwin/v6.8.4/src/opengl/sdf.glsl -o "$RUNNER_TEMP/kwin-sdf.glsl"
-          python native/ood-refraction/verify_shader.py "$RUNNER_TEMP/ood-glass.tar.gz" "$RUNNER_TEMP/kwin-sdf.glsl"
+          sudo apt-get install -y --no-install-recommends libglib2.0-bin unzip
+          mkdir -p "$RUNNER_TEMP/ood-extensions"
+          cd "$RUNNER_TEMP/ood-extensions"
+          curl -fsSL --retry 3 'https://extensions.gnome.org/download-extension/blur-my-shell@aunetx.shell-extension.zip?version_tag=80569' -o blur-my-shell-81.zip
+          curl -fsSL --retry 3 'https://extensions.gnome.org/download-extension/dash-to-dock@micxgx.gmail.com.shell-extension.zip?version_tag=79422' -o dash-to-dock-111.zip
+          curl -fsSL --retry 3 'https://extensions.gnome.org/download-extension/compiz-alike-magic-lamp-effect@hermes83.github.com.shell-extension.zip?version_tag=76122' -o magic-lamp-25.zip
+          printf '%s  %s\n' d59eddfe41c3e9c4ef770a93299066a2e92ee65d81415eae069ba5633a0caf0a blur-my-shell-81.zip 570c4f6ffffee71c13c6f97bc3beddf0f0edc3d0cef01dbc79473ffa3b2c92fb dash-to-dock-111.zip a3a445a0f0329b581fec6edd2c33f143eec9b267cbb9b028bb6d7bff990cc420 magic-lamp-25.zip | sha256sum -c
+          python "$GITHUB_WORKSPACE/native/ood-gnome-extensions/prepare_extensions.py" . prepared
+          node --check --input-type=module < prepared/compiz-alike-magic-lamp-effect@hermes83.github.com/extension.js
+
 
   archiso:
     needs: checks
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/android-desktop' || github.ref == 'refs/heads/feat/liquid-glass' || startsWith(github.ref, 'refs/tags/v0.'))
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/gnome-liquid-glass' || startsWith(github.ref, 'refs/tags/v0.'))
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -64,9 +65,9 @@ jobs:
             cache/pacman
             !cache/pacman/ood-*
             !cache/pacman/*.part
-          key: pacman-x86_64-${{ hashFiles('profile/packages.x86_64', 'packages/*/PKGBUILD', 'native/*/PKGBUILD', 'ci/arch-build.sh') }}-${{ github.run_id }}
+          key: pacman-gnome-x86_64-${{ hashFiles('profile/packages.x86_64', 'packages/*/PKGBUILD', 'native/*/PKGBUILD', 'ci/arch-build.sh') }}-${{ github.run_id }}
           restore-keys: |
-            pacman-x86_64-
+            pacman-gnome-x86_64-
       - name: Free disk space for Arch ISO
         run: |
           sudo rm -rf /usr/local/lib/android/sdk
@@ -95,3 +96,35 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ github.ref_type == 'tag' && 30 || 3 }}
+
+  gnome-vm:
+    needs: archiso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: os_of_dreams-*
+          path: out
+          merge-multiple: true
+      - name: Install QEMU runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso python3-pexpect
+          if [[ -e /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          df -h /
+      - name: Boot GNOME and install on disposable virtual disk
+        run: |
+          (cd out && sha256sum -c ./*.iso.sha256)
+          /usr/bin/python3 ci/gnome-vm-smoke.py out/*.iso out/gnome-vm.log
+      - name: Upload virtual-machine installation log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gnome-vm-test
+          path: out/gnome-vm.log
+          if-no-files-found: warn
+          retention-days: 3

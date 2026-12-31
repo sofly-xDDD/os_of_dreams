@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Restore Dreams Refraction
-Exec=ood-refraction --restore
-OnlyShowIn=KDE;
-NoDisplay=true
-Terminal=false

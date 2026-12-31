@@ -1,6 +1,6 @@
 [Unit]
 Description=Prepare OS of Dreams live account
-Before=display-manager.service
+Before=gdm.service display-manager.service
 ConditionPathExists=!/home/dreamer
 
 [Service]

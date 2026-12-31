@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install OS of Dreams
+Exec=/usr/bin/ood-install-live --autostart
+Icon=ood-install-live
+Terminal=false
+OnlyShowIn=GNOME;
+X-GNOME-Autostart-enabled=true

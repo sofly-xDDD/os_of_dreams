@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Dreams Bottles — original OS of Dreams icon</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#b9ddff"/><stop offset=".54" stop-color="#777bdc"/><stop offset="1" stop-color="#35326e"/></linearGradient>
+    <linearGradient id="glass" x2=".95" y2=".90"><stop stop-color="#ffffff" stop-opacity=".85"/><stop offset=".3" stop-color="#e8f4ff" stop-opacity=".36"/><stop offset=".68" stop-color="#ffffff" stop-opacity=".16"/><stop offset="1" stop-color="#152a8d" stop-opacity=".46"/></linearGradient>
+    <linearGradient id="edge" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset=".5" stop-color="#d5ddff" stop-opacity=".4"/><stop offset="1" stop-color="#ffffff" stop-opacity=".8"/></linearGradient>
+  </defs>
+  <rect x="7" y="7" width="114" height="114" rx="27" fill="url(#bg)"/>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="none" stroke="#fff" stroke-opacity=".62" stroke-width="1.5"/>
+  <ellipse cx="64" cy="106" rx="33" ry="5" fill="#222049" opacity=".3"/>
+  <path d="M56 23h16v26c0 3 2 6 6 9 10 5 15 16 15 28v8q0 11-11 11H46q-11 0-11-11v-8c0-12 5-23 15-28 4-3 6-6 6-9Z" fill="url(#glass)" stroke="url(#edge)" stroke-width="2.5"/>
+  <path d="M39 82q24-9 49 1v12q0 6-8 6H48q-9 0-9-6Z" fill="#b9e8ff" opacity=".65"/>
+  <rect x="52" y="19" width="24" height="11" rx="4" fill="#edf6ff" stroke="#fff" stroke-width="1.3"/>
+  <path d="M46 69q-5 7-5 17" fill="none" stroke="#fff" stroke-opacity=".8" stroke-linecap="round" stroke-width="3"/>
+  <path d="M89 37l2.2 7.8L99 47l-7.8 2.2L89 57l-2.2-7.8L79 47l7.8-2.2Z" fill="#fff" opacity=".9"/>
+</svg>

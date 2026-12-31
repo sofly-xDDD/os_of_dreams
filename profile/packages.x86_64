@@ -1,54 +1,64 @@
-# Boot and live system (merged with releng)
+# Boot and live system (merged with ArchISO releng)
 base
 linux
 linux-firmware
 archlinux-keyring
 arch-install-scripts
 mkinitcpio
-# Network
+# Networking
 networkmanager
 wpa_supplicant
-plasma-nm
 iproute2
 iputils
 curl
-# Dreams Glass (Plasma Desktop/KWin Wayland); Plasma Mobile remains optional
-plasma-mobile
-plasma-settings
-bluedevil
-kscreen
-plasma-desktop
-plasma-workspace
-kwin
-sddm
-xorg-server
-xorg-xwayland
+# Native GNOME desktop; no SDDM, Plasma or KWin.
+gnome-shell
+gnome-session
+gnome-settings-daemon
+gnome-control-center
+gdm
+mutter
+gnome-console
+gnome-text-editor
+gnome-calculator
+gnome-calendar
+gnome-clocks
+gnome-software
+gnome-system-monitor
+gnome-disk-utility
+gnome-tweaks
+file-roller
+nautilus
+gvfs
+gvfs-smb
+loupe
+showtime
+snapshot
+firefox
+flatpak
+xdg-desktop-portal-gnome
+xdg-desktop-portal-gtk
+xdg-user-dirs
+xdg-user-dirs-gtk
+gsettings-desktop-schemas
+dconf
+glib2
+gtk3
+gtk4
+libadwaita
+python-gobject
+adwaita-icon-theme
+noto-fonts
+noto-fonts-emoji
+inter-font
 mesa
 vulkan-intel
 vulkan-radeon
-xdg-desktop-portal-kde
-dolphin
-konsole
-kate
-firefox
-kcalc
-gwenview
-haruna
-plasma-systemmonitor
-discover
-flatpak
-kclock
-korganizer
-ark
-spectacle
-xdg-user-dirs
-noto-fonts
-noto-fonts-emoji
-# Multimedia
+xorg-xwayland
+# Audio
 pipewire
 pipewire-pulse
 wireplumber
-plasma-pa
 # Tools
 sudo
 git
@@ -68,7 +78,7 @@ cryptsetup
 lvm2
 parted
 udisks2
-# Windows layer (Intel / AMD)
+# Windows compatibility
 wine
 winetricks
 umu-launcher
@@ -82,21 +92,7 @@ lib32-vulkan-radeon
 python
 shared-mime-info
 desktop-file-utils
-# Material 3 Expressive / Plasma 6
-breeze
-qt6-svg
-qt6-tools
-kde-gtk-config
-gtk3
-gtk4
-adw-gtk-theme
-ttf-roboto
-papirus-icon-theme
-python-pillow
-matugen
-# Installation and first login
+# Installer
 archinstall
-kdialog
-# Opt-in root snapshots (requires a Snapper root config)
 snapper
 util-linux
