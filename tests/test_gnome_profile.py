@@ -63,6 +63,9 @@ class GNOME(unittest.TestCase):
         subprocess.run(["node","--check","--input-type=module"],input=(PACKAGE/"dreams-shell.js").read_text(),text=True,check=True)
         self.assertIn("Shell.AppSystem.get_default()",(PACKAGE/"dreams-shell.js").read_text())
 
+    def test_icon_motion_state_machine(self):
+        subprocess.run(["node", str(ROOT/"tests/test_icon_motion.js")], cwd=ROOT, check=True)
+
     def test_gui_autostart_live_only(self):
         live=ROOT/"profile/airootfs/etc/xdg/autostart/ood-live-installer.desktop"
         self.assertIn("Exec=/usr/bin/ood-install-live --autostart",live.read_text())

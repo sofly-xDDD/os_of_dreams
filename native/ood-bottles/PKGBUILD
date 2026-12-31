@@ -15,7 +15,7 @@ depends=('python' 'python-gobject' 'python-cairo' 'python-yaml' 'python-pycurl'
          'gtk4' 'libadwaita' 'gtksourceview5' 'libportal-gtk4' 'libsecret'
          'gdk-pixbuf2' 'bubblewrap' 'xdg-utils' 'desktop-file-utils'
          'wine' 'cabextract' '7zip' 'unzip' 'curl')
-makedepends=('meson' 'ninja' 'blueprint-compiler' 'gettext' 'glib2' 'go' 'unzip')
+makedepends=('meson' 'ninja' 'blueprint-compiler' 'gettext' 'glib2' 'glib2-devel' 'go' 'unzip')
 optdepends=('vulkan-tools: Vulkan capability detection'
             'gamescope: game display compositor'
             'gamemode: performance profiles'
