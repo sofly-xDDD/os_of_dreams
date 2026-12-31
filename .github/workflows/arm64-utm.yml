@@ -1,0 +1,71 @@
+name: OS of Dreams ARM64 UTM
+"on":
+  push:
+    branches: [feat/gnome-arm64-utm]
+    paths:
+      - '.github/workflows/arm64-utm.yml'
+      - 'ci/**'
+      - 'packages/ood-gnome/**'
+      - 'native/ood-gnome-extensions/**'
+      - 'profile/arm64/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/ood"
+          "$RUNNER_TEMP/ood/bin/pip" install Pillow PyYAML
+          echo "$RUNNER_TEMP/ood/bin" >> "$GITHUB_PATH"
+      - name: Validate source and architecture guard
+        run: |
+          ./ci/check.sh
+          python -m unittest discover -s tests -p test_arm64_profile.py -v
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 .github/workflows/arm64-utm.yml
+  arm64:
+    needs: checks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install native ARM64 image builder
+        run: |
+          test "$(uname -m)" = aarch64
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libarchive-tools gdisk fdisk dosfstools e2fsprogs qemu-utils qemu-system-arm qemu-efi-aarch64 gnupg
+          df -h /
+      - name: Build signed ARM64 system and cold boot scratch copy in QEMU
+        run: |
+          mkdir -p out-arm64
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP,GITHUB_SHA,GITHUB_REF bash ci/arm64-build.sh "$PWD/out-arm64"
+          (cd out-arm64 && sha256sum -c *.qcow2.sha256)
+      - name: Upload boot-verified UTM disk
+        uses: actions/upload-artifact@v6
+        with:
+          name: os-of-dreams-arm64-utm-${{ github.sha }}
+          path: |
+            out-arm64/*.qcow2
+            out-arm64/*.sha256
+            out-arm64/*.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload ARM boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: arm64-boot-diagnostics
+          path: |
+            out-arm64/arm64-vm.log
+            out-arm64/arm64-qemu-runtime.txt
+            out-arm64/bootstrap.txt
+          if-no-files-found: warn
+          retention-days: 7

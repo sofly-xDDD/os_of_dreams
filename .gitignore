@@ -16,3 +16,5 @@ __pycache__/
 *.pyc
 native/*/*.pkg.tar.*
 native/*/*.src.tar.*
+
+/out-arm64/
