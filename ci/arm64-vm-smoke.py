@@ -2,11 +2,38 @@
 """Cold boot a disposable ARM disk; never attach host devices or skip EFI/GRUB."""
 import argparse
 import os
+import json
+import socket
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import time
+
+def screenshot(socket_path, filename):
+    # QEMU Monitor Protocol is confined to this private VM socket.
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(8)
+            sock.connect(str(socket_path))
+            with sock.makefile("rwb") as stream:
+                stream.readline()
+                for request in (
+                    {"execute":"qmp_capabilities"},
+                    {"execute":"screendump","arguments":{"filename":str(filename)}},
+                ):
+                    stream.write((json.dumps(request)+"\n").encode())
+                    stream.flush()
+                    while True:
+                        line=stream.readline()
+                        if not line: return
+                        response=json.loads(line)
+                        if "error" in response:
+                            print("Screenshot unavailable:",response["error"],flush=True)
+                            return
+                        if "return" in response: break
+    except (OSError,ValueError) as e:
+        print("Screenshot unavailable:",e,flush=True)
 
 def main():
     p=argparse.ArgumentParser()
@@ -26,9 +53,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dreams-arm64-vm-") as work:
         varsfile=Path(work)/"AAVMF_VARS.fd"
         shutil.copyfile(var_template,varsfile)
-        cmd=["qemu-system-aarch64","-machine","virt,gic-version=3","-accel","kvm" if kvm else "tcg","-cpu","host" if kvm else "max",
-             "-smp","4" if kvm else "2","-m","4096","-display","none","-monitor","none",
-             "-serial",f"file:{a.log.resolve()}","-no-reboot",
+        qmp=Path(work)/"qmp.sock"
+        # CI has no nested KVM. Avoid max's experimental ISA extensions and use
+        # all four host vCPUs with MTTCG. Apple Silicon uses HVF, not this slow TCG.
+        cpu_models=subprocess.run(["qemu-system-aarch64","-cpu","help"],capture_output=True,text=True,check=True).stdout
+        cpu="host" if kvm else ("neoverse-n1" if "neoverse-n1" in cpu_models else "max")
+        cmd=["qemu-system-aarch64","-machine","virt,gic-version=3","-accel","kvm" if kvm else "tcg,thread=multi,tb-size=256","-cpu",cpu,
+             "-smp","4","-m","4096","-display","none","-monitor","none",
+             "-serial",f"file:{a.log.resolve()}","-qmp",f"unix:{qmp},server=on,wait=off","-no-reboot",
              "-drive",f"if=pflash,format=raw,readonly=on,file={firmware}",
              "-drive",f"if=pflash,format=raw,file={varsfile}",
              "-drive",f"file={disk},format=raw,if=none,id=guestdisk",
@@ -40,7 +72,10 @@ def main():
         with (a.log.parent/"arm64-qemu-runtime.txt").open("w") as stderr:
             vm=subprocess.Popen(cmd,stdout=stderr,stderr=stderr)
             try:
-                for _ in range(600):
+                limit=900 if kvm else 3600
+                for attempt in range(limit//2):
+                    if attempt and attempt%150==0:
+                        print("Waiting for GUI; host elapsed",attempt*2,"seconds",flush=True)
                     if vm.poll() is not None:
                         stderr.flush()
                         details=(a.log.parent/"arm64-qemu-runtime.txt").read_text(errors="replace")
@@ -54,8 +89,10 @@ def main():
                     if "ARM64_GDM_INITIAL_SETUP_FAILED" in log:
                         raise RuntimeError("GNOME initial setup did not become ready")
                     time.sleep(2)
-                raise TimeoutError("ARM64 VM failed to reach GNOME initial setup within 20 minutes")
+                raise TimeoutError(f"ARM64 VM failed to reach GNOME initial setup within {limit//60} minutes")
             finally:
+                if vm.poll() is None:
+                    screenshot(qmp,(a.log.parent/"arm64-screen.ppm").resolve())
                 vm.terminate()
                 try: vm.wait(timeout=15)
                 except subprocess.TimeoutExpired: vm.kill(); vm.wait()

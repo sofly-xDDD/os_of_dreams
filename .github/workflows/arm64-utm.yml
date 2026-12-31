@@ -42,12 +42,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libarchive-tools gdisk fdisk dosfstools e2fsprogs qemu-utils qemu-system-arm qemu-efi-aarch64 gnupg
           df -h /
-      - name: Build signed ARM64 system and cold boot scratch copy in QEMU
+      - name: Build signed ARM64 system disk
         run: |
           mkdir -p out-arm64
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP,GITHUB_SHA,GITHUB_REF bash ci/arm64-build.sh "$PWD/out-arm64"
           (cd out-arm64 && sha256sum -c ./*.qcow2.sha256)
-      - name: Upload boot-verified UTM disk
+      - name: Upload candidate UTM disk for cold boot testing
         uses: actions/upload-artifact@v6
         with:
           name: os-of-dreams-arm64-utm-${{ github.sha }}
@@ -58,6 +58,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+  boot:
+    needs: arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: os-of-dreams-arm64-utm-${{ github.sha }}
+          path: out-arm64
+      - name: Install native ARM64 QEMU runtime
+        run: |
+          test "$(uname -m)" = aarch64
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-arm qemu-efi-aarch64
+      - name: Cold boot verified image copy in QEMU
+        run: |
+          (cd out-arm64 && sha256sum -c ./*.qcow2.sha256)
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP bash ci/arm64-test.sh "$PWD/out-arm64"
       - name: Upload ARM boot diagnostics
         if: always()
         uses: actions/upload-artifact@v6
@@ -66,6 +87,7 @@ jobs:
           path: |
             out-arm64/arm64-vm.log
             out-arm64/arm64-qemu-runtime.txt
+            out-arm64/arm64-screen.ppm
             out-arm64/bootstrap.txt
           if-no-files-found: warn
           retention-days: 7

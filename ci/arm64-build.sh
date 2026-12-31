@@ -232,46 +232,5 @@ qemu-img check "$out/$name"
 qemu-img info "$out/$name" > "$out/arm64-image.txt"
 (cd "$out"; sha256sum "$name" > "$name.sha256"; sha256sum -c "$name.sha256")
 printf '%s %s\n' "${GITHUB_SHA:-unknown}" "${GITHUB_REF:-unknown}" > "$out/provenance.txt"
-loop="$(losetup --find --show --partscan "$disk")"
-[[ "$loop" =~ ^/dev/loop[0-9]+$ && "$(losetup -n -O BACK-FILE "$loop")" == "$disk" ]]
-udevadm settle || true
-for attempt in {1..20}; do [[ -b "${loop}p2" ]] && break; sleep 1; done
-mount "${loop}p2" "$root"
-mkdir -p "$root/usr/local/bin"
-cat > "$root/usr/local/bin/ood-arm-ci-probe" <<'PROBE'
-#!/usr/bin/env bash
-set -eu
-exec >/dev/ttyAMA0 2>&1
-for i in $(seq 1 300); do
-  if [[ $(uname -m) == aarch64 ]] &&
-      systemctl is-active --quiet gdm.service &&
-      pgrep -x gnome-shell >/dev/null &&
-      pgrep -f '[/]gnome-initial-setup( |$)' >/dev/null &&
-      test -s /efi/EFI/BOOT/BOOTAA64.EFI &&
-      test -s /etc/os-of-dreams/installed-profile; then
-    echo ARM64_GDM_INITIAL_SETUP_OK; exit 0
-  fi
-  sleep 2
-done
-journalctl -b -u gdm --no-pager -n 50
-echo ARM64_GDM_INITIAL_SETUP_FAILED
-exit 1
-PROBE
-chmod 755 "$root/usr/local/bin/ood-arm-ci-probe"
-cat > "$root/etc/systemd/system/ood-arm-ci-probe.service" <<'UNIT'
-[Unit]
-Description=Test-only native ARM boot probe
-After=gdm.service local-fs.target
-[Service]
-Type=oneshot
-TimeoutStartSec=660
-ExecStart=/usr/local/bin/ood-arm-ci-probe
-[Install]
-WantedBy=graphical.target
-UNIT
-systemctl --root="$root" enable ood-arm-ci-probe.service
-umount "$root"
-losetup -d "$loop"; loop=''
-python3 "$source_dir/ci/arm64-vm-smoke.py" "$disk" "$out/arm64-vm.log"
-(cd "$out"; sha256sum -c "$name.sha256")
+# Candidate artifact is immutable; the separate smoke job downloads and hashes it.
 chown -R "${SUDO_UID:?}:${SUDO_GID:?}" "$out"
