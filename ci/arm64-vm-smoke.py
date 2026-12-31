@@ -49,6 +49,8 @@ def main():
                     if "ARM64_GDM_INITIAL_SETUP_OK" in log:
                         print("Verified native AArch64 cold boot from installed disk, GDM and GNOME initial setup.",flush=True)
                         return
+                    if "Kernel panic - not syncing" in log:
+                        raise RuntimeError("Kernel panic in ARM64 cold boot")
                     if "ARM64_GDM_INITIAL_SETUP_FAILED" in log:
                         raise RuntimeError("GNOME initial setup did not become ready")
                     time.sleep(2)

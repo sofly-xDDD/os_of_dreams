@@ -142,7 +142,10 @@ set timeout=3
 set default=0
 menuentry 'OS of Dreams AArch64' {
     search --no-floppy --fs-uuid --set=root $ROOT_UUID
-    linux /boot/Image root=UUID=$ROOT_UUID rw rootwait console=tty0 console=ttyAMA0,115200n8
+    # Linux 7.4 cpuacct_account_field() can follow a NULL legacy CSS.
+    # Disable only the legacy v1 cpuacct controller; cgroup v2 CPU statistics and
+    # CPU resource controls are separate and remain enabled.
+    linux /boot/Image root=UUID=$ROOT_UUID rw rootwait cgroup_disable=cpuacct console=tty0 console=ttyAMA0,115200n8
     initrd /boot/$initrd
 }
 GRUB

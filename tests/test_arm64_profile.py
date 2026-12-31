@@ -13,6 +13,7 @@ class Arm64Profile(unittest.TestCase):
         self.assertIn('68B3537F39A313B3E574D06777193F152BDBE6A6',build)
         self.assertIn('losetup -n -O BACK-FILE',build)
         self.assertIn('arm64-efi',build)
+        self.assertIn('cgroup_disable=cpuacct',build)
         self.assertLess(build.index('qemu-img convert'),build.index('ood-arm-ci-probe'))
         self.assertIn('passwd -l root',build)
         self.assertIn('InitialSetupEnable=True',build)
