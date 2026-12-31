@@ -34,14 +34,17 @@ def main():
              "-drive",f"file={disk},format=raw,if=none,id=guestdisk",
              "-device","virtio-blk-pci,drive=guestdisk",
              "-device","virtio-gpu-pci","-device","qemu-xhci","-device","usb-kbd","-device","usb-tablet",
-             "-device","virtio-rng-pci","-netdev","user,id=net0","-device","virtio-net-pci,netdev=net0",
+             "-device","virtio-rng-pci","-netdev","user,id=net0","-device","virtio-net-pci,netdev=net0,romfile=",
              "-snapshot"]
         print("Cold boot from GRUB/EFI, no -kernel, no -initrd, no ISO.", "KVM" if kvm else "TCG",flush=True)
         with (a.log.parent/"arm64-qemu-runtime.txt").open("w") as stderr:
             vm=subprocess.Popen(cmd,stdout=stderr,stderr=stderr)
             try:
                 for _ in range(600):
-                    if vm.poll() is not None: raise RuntimeError(f"QEMU exited early: {vm.returncode}")
+                    if vm.poll() is not None:
+                        stderr.flush()
+                        details=(a.log.parent/"arm64-qemu-runtime.txt").read_text(errors="replace")
+                        raise RuntimeError(f"QEMU exited early: {vm.returncode}: {details[-2000:]}")
                     log=a.log.read_text(errors="replace") if a.log.exists() else ""
                     if "ARM64_GDM_INITIAL_SETUP_OK" in log:
                         print("Verified native AArch64 cold boot from installed disk, GDM and GNOME initial setup.",flush=True)

@@ -178,6 +178,9 @@ printf 'arch=aarch64\nvariant=utm\n' > /etc/os-of-dreams/installed-profile
 # keep explicit OS packages; uninstall temporary build toolchain and caches
 pacman -Rns --noconfirm base-devel
 pacman -Scc --noconfirm
+# pacman chooses "no" for removing every cached package in noninteractive mode.
+# This directory is inside the freshly built guest; keep no installation archives.
+find /var/cache/pacman/pkg -maxdepth 1 -type f -delete
 # Regenerate the local (non-distributed) pacman trustroot per VM.
 gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
 rm -rf /etc/pacman.d/gnupg
@@ -215,6 +218,8 @@ test "$(find "$root/usr/share/wallpapers" -maxdepth 1 -name 'Dreams-*.png' | wc 
 echo 'ARM wallpaper audit: all seven originals preserved.'
 rm -rf "$root/build-ood"
 sync
+# Punch holes for freed package archives in the sparse loop-backed raw image.
+fstrim -v "$root" || echo "Loop filesystem TRIM unavailable; continuing with compression."
 umount -R "$root"
 losetup -d "$loop"; loop=''
 # Convert before test; the distributable stays unmodified. QEMU boots a separate overlay.

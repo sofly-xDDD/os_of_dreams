@@ -24,6 +24,7 @@ class Arm64Profile(unittest.TestCase):
         self.assertIn('qemu-system-aarch64',src)
         self.assertIn('ARM64_GDM_INITIAL_SETUP_OK',src)
         self.assertIn('virtio-gpu-pci',src)
+        self.assertIn('virtio-net-pci,netdev=net0,romfile=',src)
         self.assertNotIn('"-kernel"',src)
         self.assertNotIn('"-initrd"',src)
 if __name__=="__main__": unittest.main()
