@@ -46,7 +46,7 @@ jobs:
         run: |
           mkdir -p out-arm64
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP,GITHUB_SHA,GITHUB_REF bash ci/arm64-build.sh "$PWD/out-arm64"
-          (cd out-arm64 && sha256sum -c *.qcow2.sha256)
+          (cd out-arm64 && sha256sum -c ./*.qcow2.sha256)
       - name: Upload boot-verified UTM disk
         uses: actions/upload-artifact@v6
         with:
