@@ -42,6 +42,18 @@ fi
 
 fs="$profile/airootfs"
 cp -a profile/airootfs/. "$fs/"
+if (( $# )); then
+    # Embed the exact signed local package payload for on-disk installation.
+    install_repo="$fs/usr/share/os-of-dreams/install-repo"
+    mkdir -p "$install_repo"
+    cp repo/x86_64/{ood-*.pkg.tar.zst,ood-*.pkg.tar.zst.sig,public.gpg,fingerprint} "$install_repo/"
+    # Official installable desktop/apps, excluding the live/boot tooling.
+    awk 'NF && $1 !~ /^#/ {print $1}' profile/packages.x86_64 |
+        grep -vxE 'base|linux|linux-firmware|archlinux-keyring|arch-install-scripts|mkinitcpio|archinstall' > "$install_repo/install-packages.txt"
+else
+    # Never present a broken installation button for unsigned local builds.
+    rm -f "$fs/usr/share/applications/ood-install-live.desktop"
+fi
 # Use the same payload as makepkg until the signed package is published.
 for package in "${packages[@]}"; do
     if ! grep -Fxq "$package" "$profile/packages.x86_64"; then
@@ -50,6 +62,20 @@ for package in "${packages[@]}"; do
 done
 # Seed new accounts independently of the builder's profile and session.
 python3 packages/ood-m3/ood-m3-apply --root "$fs" --preset light
+# Match the initial Qt color scheme to the new Plasma material without
+# overwriting the user's own choices on subsequent logins.
+python3 - "$fs/etc/skel/.config/kdeglobals" <<'PY_GLASS'
+import configparser, pathlib, runpy, sys
+g = runpy.run_path("packages/ood-desktop/ood-glass-assets")
+m = runpy.run_path("packages/ood-m3/ood-m3-apply")
+p = pathlib.Path(sys.argv[1])
+ini = configparser.ConfigParser(interpolation=None)
+ini.optionxform = str
+ini.read_string(g["colors"](False))
+groups = {section: dict(ini[section]) for section in ini.sections()}
+groups["General"].pop("Name", None)
+p.write_text(m["patch_ini"](p.read_text(), groups))
+PY_GLASS
 python3 packages/ood-kwin/ood-kwin-apply --root "$fs" --profile balanced --no-reduced-motion
 # pacstrap installs ood-windows after copying airootfs. Its environment file
 # must not already exist. Give the generated M3/KWin defaults a distinct name.

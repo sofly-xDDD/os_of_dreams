@@ -1,6 +1,6 @@
 pkgname=ood-installer
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Installation planner and KDE first-login wizard for OS of Dreams'
 arch=('any')
 license=('LicenseRef-Unknown')
@@ -9,11 +9,13 @@ optdepends=('archinstall: guided installation from the live system'
             'ood-windows: Windows launcher preferences'
             'ood-m3: required by the theme step'
             'ood-kwin: required by the motion step')
-source=('install.sh' 'ood-install' 'ood-oobe')
+source=('install.sh' 'ood-install' 'ood-oobe' 'ood-install-live' 'ood_archinstall.py')
 sha256sums=(
-    'a7ca996ab3a8cfe569f02b40ef2831a56b09f8d720cc0560c10f5890d4a90e04'
-    '7c6d167c72ce5442c57f8e90c3fc966d67da45ab8ff00fef85b41cd834a28a47'
-    '7c67c727f4814a6002931b518119450020de8c9213e22445a1dac9d9125536fb'
+    '2ab4058d6c4b197c52cfe566d3134b9b6c46d8ea9a8041d3cce91e6b197f7823'
+    '6a22f33251ea999f6e8e0eec7a9af9d962283958b980a88a586d6c4b2be8ddf2'
+    '73c994b97210c1c2e49bd2c9d80d5b344955fbf335e061dd3b8aa52264eb197b'
+    '6c2331c78515f9a723191ec3210270a988efafa37b86a25174c1090c59009abc'
+    'e1623064d1a5beac16c6d5cc9c0612e7a84f428a4c4906c4ff0575a111e0705b'
 )
 
 check() {

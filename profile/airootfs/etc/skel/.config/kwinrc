@@ -30,3 +30,12 @@ Duration=200
 InScale=0.95
 OutScale=0.97
 CloseDuration=200
+
+[org.kde.kdecoration2]
+ButtonsOnLeft=
+ButtonsOnRight=IAX
+library=org.kde.breeze
+
+[Desktops]
+Number=4
+Rows=1

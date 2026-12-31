@@ -5,7 +5,7 @@ ConditionPathExists=!/home/dreamer
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/useradd --create-home --shell /bin/bash dreamer
+ExecStart=/usr/bin/useradd --create-home --shell /bin/bash --password $$6$$DreamsLive2026$$jiCjZI1basO3zC/r0bcUv1yCUZoG60unAb/1heYvVS8Z.KteAaaekEOLjmQAOo95NkHCRdkHC36SwGoEcgQqE/ dreamer
 RemainAfterExit=yes
 
 [Install]

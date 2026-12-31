@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Guided installation only: archinstall performs and confirms disk selection.
+set -euo pipefail
+[[ $# == 0 && $EUID == 0 && -t 0 && -t 1 ]] || { echo "Run in a live terminal: sudo ood-install-live"; exit 2; }
+mountpoint -q /run/archiso/bootmnt || { echo "Requires OS of Dreams Live"; exit 2; }
+repo=/usr/share/os-of-dreams/install-repo
+[[ -s $repo/public.gpg && -s $repo/fingerprint && -s $repo/install-packages.txt ]] || { echo "This ISO lacks the signed disk-install bundle. Use a CI-built ISO."; exit 2; }
+printf '%s\n' "OS of Dreams: select ONLY the intended target drive in archinstall." "Choose GRUB, a regular user with a password, and enable multilib for the Windows compatibility layer." "The bundled plugin installs Dreams Glass and the signed OS packages before creating user accounts."
+# Fail before the destructive install menu if the local API cannot load our hook.
+python3 - <<'PY_PREFLIGHT'
+from pathlib import Path
+from archinstall.lib.plugins import load_plugin, plugins
+load_plugin(Path("/usr/share/os-of-dreams/installer/ood_archinstall.py"))
+if not any(type(p).__module__ == "ood_archinstall.py" and hasattr(p, "on_install") for p in plugins.values()):
+    # Loader namespace is version-specific; the local path key is also accepted.
+    if not any(k.startswith("ood_archinstall") and hasattr(p, "on_install") for k, p in plugins.items()):
+        raise SystemExit("OS of Dreams installer plugin failed to load; no disk changes made")
+PY_PREFLIGHT
+exec /usr/bin/archinstall --plugin /usr/share/os-of-dreams/installer/ood_archinstall.py

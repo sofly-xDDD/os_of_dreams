@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Build original nine-slice glass graphics and KDE global-theme packages."""
+import json
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+ID = "org.osofdreams.glass"
+POS = {
+    "topleft": (0, 0, 18, 18), "top": (18, 0, 28, 18),
+    "topright": (46, 0, 18, 18), "left": (0, 18, 18, 28),
+    "center": (18, 18, 28, 28), "right": (46, 18, 18, 28),
+    "bottomleft": (0, 46, 18, 18), "bottom": (18, 46, 28, 18),
+    "bottomright": (46, 46, 18, 18),
+}
+
+
+def put(root, path, text):
+    dst = root / path
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(text, encoding="utf-8")
+    dst.chmod(0o644)
+
+
+def manifest(plugin, name, description, kind):
+    return json.dumps({"KPlugin": {"Id": plugin, "Name": name,
+        "Description": description, "Version": "0.2.0",
+        "License": "LicenseRef-Unknown", "Authors": [{"Name": "OS of Dreams"}]},
+        "KPackageStructure": kind}, indent=2) + "\n"
+
+
+def svg(dark, opaque=False, density=None):
+    # A composited background, not a screenshot; KWin supplies real blur.
+    # Crop one continuous frame into native-size corner/edge elements.
+    tint = "#202737" if dark else "#e5edf8"
+    face = "1" if opaque else str(density) if density is not None else ".76" if dark else ".69"
+    edge = ".30" if dark else ".82"
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">',
+           '<defs>',
+           '<linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">',
+           f'<stop offset="0" stop-color="{tint}" stop-opacity="{face}"/>',
+           f'<stop offset="1" stop-color="{tint}" stop-opacity="{face}"/></linearGradient>',
+           '<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">',
+           f'<stop offset="0" stop-color="#ffffff" stop-opacity="{edge}"/>',
+           '<stop offset=".48" stop-color="#ffffff" stop-opacity=".12"/>',
+           '<stop offset="1" stop-color="#111b30" stop-opacity=".26"/></linearGradient>',
+           '</defs>']
+    # Stable per-element geometry: Plasma stretches edges and center only.
+    shape = {
+        "topleft": "M18 0 H17 Q0 0 0 17 V18 H18 Z",
+        "top": "M18 0 H46 V18 H18 Z",
+        "topright": "M46 0 H47 Q64 0 64 17 V18 H46 Z",
+        "left": "M0 18 H18 V46 H0 Z",
+        "center": "M18 18 H46 V46 H18 Z",
+        "right": "M46 18 H64 V46 H46 Z",
+        "bottomleft": "M0 46 H18 V64 H17 Q0 64 0 47 Z",
+        "bottom": "M18 46 H46 V64 H18 Z",
+        "bottomright": "M46 46 H64 V47 Q64 64 47 64 H46 Z",
+    }
+    rim = {
+        "topleft": "M18 .6 H17 Q.6 .6 .6 17 V18",
+        "top": "M18 .6 H46", "topright": "M46 .6 H47 Q63.4 .6 63.4 17 V18",
+        "left": "M.6 18 V46", "right": "M63.4 18 V46",
+        "bottomleft": "M.6 46 V47 Q.6 63.4 17 63.4 H18",
+        "bottom": "M18 63.4 H46",
+        "bottomright": "M63.4 46 V47 Q63.4 63.4 47 63.4 H46",
+    }
+    for name, (x, y, w, h) in POS.items():
+        out += [f'<g id="{name}">',
+                f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#000000" fill-opacity="0.001"/>',
+                f'<path d="{shape[name]}" fill="url(#glass)"/>']
+        if name in rim:
+            out.append(f'<path d="{rim[name]}" stroke="url(#rim)" stroke-width="1.2" fill="none"/>')
+        out.append('</g>')
+        out.append(f'<path id="mask-{name}" d="{shape[name]}" fill="#000000"/>')
+    out.append('<rect id="hint-stretch-borders" width="1" height="1" opacity="0"/>')
+    for direction, x, y, w, h in (("left", 0, 32, 12, 1), ("right", 52, 32, 12, 1),
+                                     ("top", 32, 0, 1, 12), ("bottom", 32, 52, 1, 12)):
+        out.append(f'<rect id="hint-{direction}-margin" x="{x}" y="{y}" width="{w}" height="{h}" fill="#000" opacity="0"/>')
+    out.append('</svg>')
+    return "\n".join(out) + "\n"
+
+
+def colors(dark):
+    surface, raised, text, dim, accent, onaccent = (
+        ("25,31,43", "39,47,63", "237,242,252", "169,182,205", "164,186,255", "18,28,49")
+        if dark else
+        ("246,248,253", "229,235,247", "25,34,52", "73,85,110", "54,83,165", "255,255,255"))
+    chunks = [f"[General]\nName=Dreams Glass {'Night' if dark else 'Day'}\nColorScheme=DreamsGlass{'Night' if dark else 'Day'}"]
+    for role in ("Window", "View", "Button", "Selection", "Tooltip", "Complementary", "Header"):
+        select = role == "Selection"
+        chunks.append(f"[Colors:{role}]\nBackgroundNormal={accent if select else raised if role in ('Button','Header','Tooltip') else surface}\n"
+                      f"BackgroundAlternate={accent if select else raised}\nForegroundNormal={onaccent if select else text}\n"
+                      f"ForegroundInactive={onaccent if select else dim}\nForegroundLink={onaccent if select else accent}\n"
+                      f"DecorationFocus={accent}\nDecorationHover={accent}\n")
+    chunks.append(f"[WM]\nactiveBackground={raised}\nactiveForeground={text}\ninactiveBackground={surface}\ninactiveForeground={dim}\n")
+    return "\n\n".join(chunks) + "\n"
+
+
+def generate(root, layout):
+    for dark in (False, True):
+        suffix = "night" if dark else "day"
+        name = "Dreams Glass " + suffix.title()
+        theme = f"DreamsGlass{suffix.title()}"
+        plugin = f"{ID}.{suffix}"
+        base = f"usr/share/plasma/desktoptheme/{theme}"
+        put(root, base + "/metadata.json", manifest(theme, name, "Original glass shell surfaces", "Plasma/Theme"))
+        put(root, base + "/plasmarc", "[Settings]\nFallbackTheme=default\n\n[BlurBehindEffect]\nenabled=true\n\n[ContrastEffect]\nenabled=true\ncontrast=1.1\nintensity=0.9\nsaturation=1.1\n")
+        put(root, base + "/colors", colors(dark))
+        put(root, f"usr/share/color-schemes/{theme}.colors", colors(dark))
+        for rel in ("widgets/panel-background.svg", "dialogs/background.svg", "widgets/tooltip.svg"):
+            for folder, opacity in (("", False), ("translucent/", False), ("opaque/", True)):
+                data = svg(dark, opacity)
+                ET.fromstring(data)
+                put(root, f"{base}/{folder}{rel}", data)
+        for key, label, density in (("Clear", "Clear glass", .68 if dark else .58), ("Frost", "Frosted glass", .88), ("Solid", "Solid glass", 1.0)):
+            variant = theme + key
+            variant_base = f"usr/share/plasma/desktoptheme/{variant}"
+            put(root, variant_base + "/metadata.json", manifest(variant, name + " · " + label, "Adjust glass opacity", "Plasma/Theme"))
+            put(root, variant_base + "/colors", colors(dark))
+            put(root, variant_base + "/plasmarc", "[Settings]\nFallbackTheme=default\n[BlurBehindEffect]\nenabled=" + ("false" if density == 1 else "true") + "\n")
+            for rel in ("widgets/panel-background.svg", "dialogs/background.svg", "widgets/tooltip.svg"):
+                for folder, opacity in (("", False), ("translucent/", False), ("opaque/", True)):
+                    put(root, f"{variant_base}/{folder}{rel}", svg(dark, opacity, density))
+        look = f"usr/share/plasma/look-and-feel/{plugin}"
+        put(root, look + "/metadata.json", manifest(plugin, name, "Dreams desktop, KDE native controls", "Plasma/LookAndFeel"))
+        put(root, look + "/contents/defaults",
+            f"[kdeglobals][General]\nColorScheme={theme}\n\n[kdeglobals][Icons]\nTheme={'Papirus-Dark' if dark else 'Papirus'}\n"
+            f"\n[plasmarc][Theme]\nname={theme}\n\n[kwinrc][org.kde.kdecoration2]\nButtonsOnLeft=\nButtonsOnRight=IAX\nlibrary=org.kde.breeze\n"
+            "\n[kwinrc][Windows]\nBorderlessMaximizedWindows=false\n")
+        put(root, look + "/contents/layouts/org.kde.plasma.desktop-layout.js", layout)
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1]).resolve()
+    if root == Path("/"):
+        raise SystemExit("Use a staging directory")
+    generate(root, Path(sys.argv[2]).read_text())

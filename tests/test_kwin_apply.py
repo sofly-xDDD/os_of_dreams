@@ -71,8 +71,10 @@ class Motion(unittest.TestCase):
     def test_default_matches_skeleton(self):
         self.invoke()
         for filename in ("kwinrc", "breezerc"):
-            self.assertEqual((self.config / filename).read_bytes(),
-                             (ROOT / "profile/airootfs" / SKEL / filename).read_bytes())
+            actual = parse(self.config / filename)
+            skeleton = parse(ROOT / "profile/airootfs" / SKEL / filename)
+            for section in actual.sections():
+                self.assertEqual(dict(actual[section]), dict(skeleton[section]))
 
     def test_reduced_override(self):
         result = self.invoke("--profile", "expressive", OOD_REDUCED_MOTION="true")

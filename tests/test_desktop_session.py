@@ -106,7 +106,7 @@ class DesktopSession(unittest.TestCase):
         self.assertEqual(session["TryExec"], session["Exec"])
         self.assertEqual(session["DesktopNames"], "KDE")
         sddm = read_config(ROOT / "profile/airootfs/etc/sddm.conf.d/live.conf")
-        self.assertEqual(sddm["Autologin"]["Session"], "ood-desktop.desktop")
+        self.assertEqual(sddm["Autologin"]["Session"], "ood-glass.desktop")
         packages = set((ROOT / "profile/packages.x86_64").read_text().splitlines())
         self.assertTrue({"plasma-mobile", "plasma-settings", "plasma-desktop",
                          "kwin", "sddm", "wine", "umu-launcher",

@@ -89,6 +89,11 @@ def apply(args, state):
         commands[0] = ["ood-m3-apply", str(image)]
         if not args.dry_run:
             commands.append(["plasma-apply-wallpaperimage", str(image)])
+    if not args.dry_run and os.getenv("OOD_DESKTOP") == "glass":
+        theme = "DreamsGlassNight" if args.theme == "dark" else "DreamsGlassDay"
+        if not args.wallpaper:
+            commands.append(["plasma-apply-colorscheme", theme])
+        commands.append(["plasma-apply-desktoptheme", theme])
     env = dict(os.environ, OOD_COLOR_SCHEME=args.theme)
     if args.dry_run:
         for command in commands:

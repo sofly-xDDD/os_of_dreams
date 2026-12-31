@@ -9,7 +9,16 @@ cp -R /source/{build.sh,packages,profile} .
 mkdir -p repo/x86_64
 pacman-key --init
 pacman-key --populate archlinux
-pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn
+pacman -Syu --noconfirm --needed archlinux-keyring archiso base-devel python python-pillow desktop-file-utils libisoburn archinstall
+
+# Smoke-test local plugin import using the same installed Arch API as the ISO.
+python - <<'PY_PLUGIN'
+from pathlib import Path
+from archinstall.lib.plugins import load_plugin, plugins
+load_plugin(Path("/build/packages/ood-installer/ood_archinstall.py"))
+assert any(k.startswith("ood_archinstall") and hasattr(p, "on_install") for k, p in plugins.items()), "Dreams installer plugin not loaded"
+PY_PLUGIN
+visudo -cf profile/airootfs/etc/sudoers.d/10-dreamer-installer
 
 # These packages contain interpreted sources. All check() dependencies are
 # installed above. pacstrap resolves the full runtime dependency graph below.
@@ -35,10 +44,12 @@ find /var/cache/pacman/pkg -maxdepth 1 -type f -name 'ood-*.pkg.tar.*' -delete
     export GNUPGHOME
     GNUPGHOME=$(mktemp -d)
     gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
-        'OS of Dreams CI <build@os-of-dreams.invalid>' ed25519 sign 1d
+        'OS of Dreams CI <build@os-of-dreams.invalid>' ed25519 sign 0
     key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" && !seen++ {print $10}')
     [[ -n $key ]]
     gpg --batch --export "$key" > "$GNUPGHOME/public.gpg"
+    cp "$GNUPGHOME/public.gpg" public.gpg
+    printf "%s\n" "$key" > fingerprint
     pacman-key --add "$GNUPGHOME/public.gpg"
     pacman-key --lsign-key "$key"
     for package in ./*.pkg.tar.zst; do

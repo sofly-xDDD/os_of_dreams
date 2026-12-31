@@ -10,3 +10,4 @@ Theme=Papirus
 
 [KDE]
 widgetStyle=Breeze
+LookAndFeelPackage=org.osofdreams.glass.day

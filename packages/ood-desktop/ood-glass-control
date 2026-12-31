@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Native controls for Dreams Glass. No root privileges or simulated settings."""
+import argparse
+import os
+import subprocess
+import sys
+
+STYLE = {"day": "DreamsGlassDay", "night": "DreamsGlassNight"}
+DENSITY = {"balanced": "", "clear": "Clear", "frost": "Frost", "solid": "Solid"}
+
+
+def call(*args, capture=False, check=True):
+    return subprocess.run(args, check=check, text=True, capture_output=capture, timeout=None if args[0] == "kdialog" else 30)
+
+
+def apply(mode, density, blur, motion):
+    theme = STYLE[mode] + DENSITY[density]
+    # No --resetLayout, no user file deletion. KDE persists native preferences.
+    call("plasma-apply-colorscheme", STYLE[mode])
+    call("plasma-apply-desktoptheme", theme)
+    call("ood-kwin-apply", "--profile", motion)
+    call("kwriteconfig6", "--file", "kwinrc", "--group", "Effect-blur", "--key", "BlurStrength", str(blur))
+    call("qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+
+
+def choose(*args):
+    result = call("kdialog", "--title", "Dreams Glass", *args, capture=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def gui():
+    mode = choose("--menu", "Appearance", "day", "Day — light", "night", "Night — dark", "auto", "Automatic (native day/night schedule)")
+    if mode is None:
+        return
+    if mode == "auto":
+        # Plasma 6.5+ offers actual scheduled switching in Global Theme settings.
+        subprocess.Popen(["systemsettings", "kcm_lookandfeel"])
+        return
+    density = choose("--menu", "Glass transparency", "clear", "Clear", "balanced", "Balanced", "frost", "Frosted", "solid", "Solid (low GPU load)")
+    if density is None:
+        return
+    blur = choose("--slider", "Background blur intensity", "1", "15", "1")
+    if blur is None:
+        return
+    motion = choose("--menu", "Window animations", "expressive", "Expressive", "balanced", "Balanced", "snappy", "Fast", "reduced", "Reduced motion")
+    if motion is None:
+        return
+    apply(mode, density, int(blur), motion)
+    call("kdialog", "--title", "Dreams Glass", "--msgbox", "Appearance applied. Other personalization options are in System Settings.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--theme", choices=STYLE)
+    parser.add_argument("--density", choices=DENSITY, default="balanced")
+    parser.add_argument("--blur", type=int, choices=range(1, 16), default=8)
+    parser.add_argument("--motion", choices=("expressive", "balanced", "snappy", "reduced"), default="balanced")
+    args = parser.parse_args()
+    if os.geteuid() == 0 or os.getenv("XDG_SESSION_TYPE") != "wayland" or not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
+        parser.error("Run as a user in the Dreams Glass Wayland session")
+    if args.theme:
+        apply(args.theme, args.density, args.blur, args.motion)
+    else:
+        gui()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Dreams Glass: {error}", file=sys.stderr)
+        if os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"):
+            try:
+                call("kdialog", "--error", "Could not apply every setting: " + str(error))
+            except (OSError, subprocess.SubprocessError):
+                pass
+        sys.exit(1)

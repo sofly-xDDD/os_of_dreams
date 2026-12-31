@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan an Arch installation. Disk changes belong to the separate guided installer."""
+"""Plan OS of Dreams installation; disk changes belong to the guided installer."""
 import argparse
 import json
 import os
@@ -90,7 +90,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="только JSON в stdout")
     mode.add_argument("--plan-only", action="store_true", help="сохранить план (по умолчанию)")
-    mode.add_argument("--execute", action="store_true", help="открыть отдельный интерактивный archinstall")
+    mode.add_argument("--execute", action="store_true", help="открыть интерактивный установщик OS of Dreams (archinstall)")
     args = parser.parse_args()
     if args.execute:
         guard(args)
@@ -110,14 +110,14 @@ def main():
         finally:
             tmp.unlink(missing_ok=True)
     if args.execute:
-        print("ВНИМАНИЕ: archinstall может удалить данные. План не импортируется. "
+        print("ВНИМАНИЕ: archinstall может удалить данные. План не импортируется; пакетный профиль OS of Dreams применяется отдельным модулем. "
               "Вручную выберите и перепроверьте диск и параметры в установщике.")
         if input("Для продолжения введите полный путь к цели: ") != args.target:
             raise ValueError("Подтверждение не совпало")
         guard(args)
         if plan(args) != manifest:
             raise ValueError("Устройство изменилось")
-        subprocess.run(["/usr/bin/archinstall"], cwd="/", check=True)
+        subprocess.run(["/usr/bin/ood-install-live"], cwd="/", check=True)
 
 
 if __name__ == "__main__":

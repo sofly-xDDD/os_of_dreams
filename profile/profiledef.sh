@@ -8,3 +8,6 @@ iso_version="$(date -u +%Y.%m.%d)"
 buildmodes=('iso')
 arch="x86_64"
 pacman_conf="pacman.conf"
+
+# Restrict the live installer exception and do not install it onto the target.
+file_permissions["/etc/sudoers.d/10-dreamer-installer"]="0:0:440"

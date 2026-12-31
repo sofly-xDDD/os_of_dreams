@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dreams Glass
+Comment=OS of Dreams desktop with glass surfaces and windowed multitasking
+Comment[ru]=Рабочий стол OS of Dreams со стеклянным интерфейсом и оконной многозадачностью
+Exec=/usr/bin/ood-glass-session
+TryExec=/usr/bin/ood-glass-session
+DesktopNames=KDE

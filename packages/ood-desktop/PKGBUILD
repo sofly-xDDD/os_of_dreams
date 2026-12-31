@@ -1,17 +1,23 @@
 pkgname=ood-desktop
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
-pkgdesc='Android-inspired windowed session for OS of Dreams'
+pkgdesc='Native glass desktop and optional Android-inspired session for OS of Dreams'
 arch=('any')
 license=('LicenseRef-Unknown')
-depends=('bash' 'coreutils' 'python' 'plasma-mobile' 'plasma-settings' 'bluedevil' 'kscreen' 'ood-m3')
+depends=('bash' 'coreutils' 'python' 'plasma-desktop' 'plasma-workspace' 'kwin' 'plasma-mobile' 'plasma-settings' 'bluedevil' 'kscreen' 'ood-m3' 'ood-kwin' 'kdialog' 'qt6-tools' 'systemsettings')
 checkdepends=('desktop-file-utils')
-source=('install.sh' 'ood-desktop-session' 'ood-desktop.desktop' 'plasmamobilerc')
+source=('install.sh' 'ood-desktop-session' 'ood-desktop.desktop' 'plasmamobilerc' 'ood-glass-session' 'ood-glass.desktop' 'glass-layout.js' 'ood-glass-assets' 'ood-glass-control' 'ood-glass-control.desktop')
 sha256sums=(
-    'f814c48100c0b740806f90148a7a3dcb6aac9c80d54255ae3b80e17e089e064e'
+    '2aa239687488d1d6c9276180190195d19bd3124525d284d4bb4c98e1f2aa3fb6'
     'd83bfb40bef36c350c8df002af91aafabca21bb19c555574e2adaf938e4cd751'
     '976e08e573e4d72f61a0de90e4c00fa3deef6c01dbb948a7fc316ab53d659d1f'
     '0fe6f871bc211d5c8dbd8bc2a79579f2b6692f86f5727c1cd6bf1a1efabab1d1'
+    'eebd34d1869f051b41d5e6976177da76c188c339ba5866e16f494702b7c88149'
+    '1abacbbb28f7b7a0a03cbbc77c91dd0a9dd2d193ee526ebaf0864a65e4c7066b'
+    '9f4e0c646ac6c15e486c01419fc63bf434fe272494da04505eab16300f3af9c8'
+    '9f5aaebb63323a57e3ecec1e4191f6e81626c01975ba88c5f61b332a809351a9'
+    '418bba2256a8bdaba9a28e71b889b1feb670146ca3a8913bdb9660fc9fb71918'
+    '8cc59576a68d363ebae9b906eefdf81b7d48df6170967abaee5cb85842422c9d'
 )
 
 check() {
@@ -21,8 +27,13 @@ check() {
     grep -Fxq 'DesktopNames=KDE' ood-desktop.desktop
     local entry
     entry=$(mktemp --suffix=.desktop)
-    grep -v '^DesktopNames=' ood-desktop.desktop > "$entry"
-    desktop-file-validate "$entry"
+    for session in ood-desktop.desktop ood-glass.desktop; do
+        grep -v '^DesktopNames=' "$session" > "$entry"
+        desktop-file-validate "$entry"
+    done
+    desktop-file-validate ood-glass-control.desktop
+    bash -n ood-glass-session
+    python -c "compile(open('ood-glass-assets').read(), 'ood-glass-assets', 'exec')"
     rm -f -- "$entry"
 }
 
