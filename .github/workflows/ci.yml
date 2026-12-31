@@ -30,6 +30,10 @@ jobs:
           node --version
           python3 -c 'import PIL, yaml'
           ./ci/check.sh
+      - name: Install Mesa software OpenGL for shader test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libegl-dev libgl1 libgl1-mesa-dri
       - name: Render pinned optical shader in headless Mesa
         env:
           MESA_SHADER_CACHE_DISABLE: "true"
